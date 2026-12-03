@@ -1,4 +1,4 @@
-import { clampPositionToApartmentBounds, type FloorPosition } from "@cyrus/shared/apartment";
+import { apartmentOuterBounds, clampPositionToApartmentBounds, type FloorPosition } from "@cyrus/shared/apartment";
 import {
   canRoleMoveInCurrentPhase,
   type GameState,
@@ -6,8 +6,9 @@ import {
   type PlayerRole,
 } from "@cyrus/shared/game-rules";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useRef } from "react";
-import { type Group, Vector3 } from "three";
+import { useEffect, useRef } from "react";
+import type { DirectionalLight, Group, Object3D } from "three";
+import { Vector3 } from "three";
 import { getCombinedMovementVector } from "../input/movement-input.ts";
 import { liveMovementState, useGameClientStore } from "../state/game-client-store.ts";
 import { ApartmentGreybox } from "./ApartmentGreybox.tsx";
@@ -27,11 +28,56 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
     <Canvas shadows="percentage" camera={{ fov: 50, position: [6, 9, 12] }} dpr={[1, 2]}>
       <color attach="background" args={["#2b2240"]} />
       <hemisphereLight args={["#fff6e8", "#5a4a6e", 1.1]} />
-      <directionalLight position={[8, 12, 6]} intensity={1.4} castShadow shadow-mapSize={[1024, 1024]} />
+      <ApartmentSunlight />
       <ApartmentGreybox clutterItems={clutterItems} />
       <LocallyControlledPlayer myRole={myRole} />
       <InterpolatedRemotePlayer opponentRole={opponentRole} />
     </Canvas>
+  );
+}
+
+/**
+ * Afternoon "sun" through the windows. Two things make its shadows look right:
+ *  - it aims at the middle of the apartment (three.js lights aim at the world origin,
+ *    a corner of the apartment, unless given a target object that's in the scene), and
+ *  - its shadow area is sized to cover the whole 12 m × 9 m floor, so shadows aren't
+ *    cut off at the edges or stretched blurry; a small bias removes striped "acne".
+ */
+const apartmentCentre = {
+  x: (apartmentOuterBounds.minimumCorner.x + apartmentOuterBounds.maximumCorner.x) / 2,
+  z: (apartmentOuterBounds.minimumCorner.z + apartmentOuterBounds.maximumCorner.z) / 2,
+};
+const shadowAreaHalfWidthInMetres = 9;
+
+function ApartmentSunlight() {
+  const sunlightRef = useRef<DirectionalLight>(null);
+  const sunlightTargetRef = useRef<Object3D>(null);
+
+  useEffect(() => {
+    if (sunlightRef.current && sunlightTargetRef.current) {
+      sunlightRef.current.target = sunlightTargetRef.current;
+    }
+  }, []);
+
+  return (
+    <>
+      <object3D ref={sunlightTargetRef} position={[apartmentCentre.x, 0, apartmentCentre.z]} />
+      <directionalLight
+        ref={sunlightRef}
+        position={[apartmentCentre.x + 5, 12, apartmentCentre.z + 4]}
+        intensity={1.4}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-shadowAreaHalfWidthInMetres}
+        shadow-camera-right={shadowAreaHalfWidthInMetres}
+        shadow-camera-top={shadowAreaHalfWidthInMetres}
+        shadow-camera-bottom={-shadowAreaHalfWidthInMetres}
+        shadow-camera-near={1}
+        shadow-camera-far={40}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.03}
+      />
+    </>
   );
 }
 
@@ -66,8 +112,14 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
     // Follow camera: low and close for Cyrus (the world looks huge), higher for the parent.
     const cameraHeight = myRole === "cyrus" ? 2.2 : 5.5;
     const cameraDistanceBehind = myRole === "cyrus" ? 3.2 : 5;
+    // The camera may sit outside the south wall; that wall is a low "dollhouse cutaway"
+    // (see ApartmentGreybox) so it never blocks the view. Only keep it within the side walls.
+    const cameraFloorPosition = clampPositionToApartmentBounds(
+      { x: liveMovementState.localPlayerPosition.x, z: apartmentOuterBounds.minimumCorner.z + 1 },
+      0.3,
+    );
     const desiredCameraPosition = new Vector3(
-      liveMovementState.localPlayerPosition.x,
+      cameraFloorPosition.x,
       cameraHeight,
       liveMovementState.localPlayerPosition.z + cameraDistanceBehind,
     );

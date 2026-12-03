@@ -9,6 +9,7 @@ import type { ClutterItem } from "@cyrus/shared/game-rules";
 
 const wallHeightInMetres = 1.2;
 const wallThicknessInMetres = 0.15;
+const cutawayWallHeightInMetres = 0.25;
 
 export function ApartmentGreybox({ clutterItems }: { readonly clutterItems: readonly ClutterItem[] }) {
   const { minimumCorner, maximumCorner } = apartmentOuterBounds;
@@ -33,12 +34,15 @@ export function ApartmentGreybox({ clutterItems }: { readonly clutterItems: read
         );
       })}
 
-      {/* Four outer walls, kept low so the follow camera can see over them. */}
+      {/* South wall: a low baseboard ("dollhouse cutaway"). The follow camera always looks
+          north from behind the player, so a full-height wall here would block the view. */}
+      <mesh position={[apartmentWidth / 2, cutawayWallHeightInMetres / 2, apartmentDepth + wallThicknessInMetres / 2]}>
+        <boxGeometry args={[apartmentWidth, cutawayWallHeightInMetres, wallThicknessInMetres]} />
+        <meshStandardMaterial color="#f3ede4" />
+      </mesh>
+
+      {/* The other three outer walls. */}
       {[
-        {
-          centre: [apartmentWidth / 2, apartmentDepth + wallThicknessInMetres / 2],
-          size: [apartmentWidth, wallThicknessInMetres],
-        },
         { centre: [apartmentWidth / 2, -wallThicknessInMetres / 2], size: [apartmentWidth, wallThicknessInMetres] },
         { centre: [-wallThicknessInMetres / 2, apartmentDepth / 2], size: [wallThicknessInMetres, apartmentDepth] },
         {
