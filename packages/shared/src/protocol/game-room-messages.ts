@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  cyrusAbilitySchema,
   floorPositionSchema,
   gameStateSchema,
   interactionActionSchema,
@@ -30,6 +31,21 @@ export const gameRoomClientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("requestInteraction"),
     action: interactionActionSchema,
     targetIdentifier: z.string().nullable(),
+  }),
+  z.object({
+    /** Started holding the button on a hold-to-fill action (soothe, change a diaper, tasks). */
+    type: z.literal("startHoldingInteraction"),
+    action: interactionActionSchema,
+    targetIdentifier: z.string().nullable(),
+  }),
+  z.object({
+    /** Let go of the button; an unfinished hold loses its progress. */
+    type: z.literal("stopHoldingInteraction"),
+  }),
+  z.object({
+    /** Cyrus pressed an ability button (Space, 1, 2, 3). */
+    type: z.literal("activateCyrusAbility"),
+    ability: cyrusAbilitySchema,
   }),
   z.object({
     /** Tapped Rematch on the result card; the next round starts when both players have. */

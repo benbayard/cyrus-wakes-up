@@ -1,0 +1,158 @@
+/*
+ * Keyboard hints on action buttons. Phones and tablets have coarse pointers (fingers),
+ * so the little key badges only appear when a mouse or trackpad is present.
+ */
+.keyboard-hint {
+  display: none;
+  position: absolute;
+  /* On the right edge, outside the icon, so a key letter is never mistaken for part of the icon. */
+  top: 50%;
+  right: -12px;
+  transform: translateY(-50%);
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--warm-cream);
+  color: var(--night-purple);
+  font:
+    700 0.75rem ui-monospace,
+    monospace;
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.35);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .keyboard-hint {
+    display: inline-block;
+  }
+}
+
+/*
+ * The right-thumb action cluster (see ActionBar.tsx). Positions follow the approved mockup:
+ * a big context button in the corner and four ability buttons in an arc above and left of it,
+ * all comfortably inside a thumb's reach in landscape.
+ */
+.action-bar {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: 250px;
+  height: 240px;
+  pointer-events: none;
+}
+
+.action-bar button {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.context-button,
+.ability-button {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 0.55);
+  color: var(--night-purple);
+  font-weight: 800;
+  box-shadow: 0 5px 0 rgb(0 0 0 / 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.context-button {
+  right: 0;
+  bottom: 0;
+  width: 118px;
+  height: 118px;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  background: var(--sunny-orange);
+  font-size: 0.95rem;
+}
+
+.ability-button {
+  width: 66px;
+  height: 66px;
+  background: var(--warm-cream);
+  font-size: 0.68rem;
+}
+
+.ability-button-icon {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.ability-button-position-0 {
+  right: 134px;
+  bottom: 6px;
+}
+
+.ability-button-position-1 {
+  right: 128px;
+  bottom: 84px;
+}
+
+.ability-button-position-2 {
+  right: 70px;
+  bottom: 140px;
+}
+
+.ability-button-position-3 {
+  right: 0;
+  bottom: 160px;
+}
+
+.context-button:active,
+.ability-button:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 rgb(0 0 0 / 0.3);
+}
+
+/* Unusable buttons stay in place (so nothing moves under a thumb) but fade back. */
+.action-button-unavailable {
+  background: rgb(255 255 255 / 0.22);
+  color: var(--warm-cream);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.context-button.action-button-unavailable {
+  background: rgb(255 255 255 / 0.18);
+  font-size: 0.8rem;
+}
+
+/* Rings: a conic gradient masked to a ring, filled for --ring-fraction degrees. */
+.cooldown-ring,
+.hold-progress-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  pointer-events: none;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), black calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), black calc(100% - 4px));
+}
+
+.cooldown-ring {
+  background: conic-gradient(rgb(255 255 255 / 0.85) var(--ring-fraction), transparent 0);
+}
+
+.hold-progress-ring {
+  background: conic-gradient(#5bd47a var(--ring-fraction), rgb(255 255 255 / 0.2) 0);
+}
+
+.quantity-badge {
+  position: absolute;
+  bottom: -6px;
+  right: -4px;
+  background: var(--parent-blue);
+  color: white;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 10px;
+}

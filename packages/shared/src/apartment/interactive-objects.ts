@@ -55,6 +55,16 @@ export interface ClimbableObjectDefinition extends InteractiveObjectBase {
   readonly heightInMetres: number;
 }
 
+/**
+ * Places where the parent does something by holding the button: the changing table now,
+ * task stations (sink, cutting board…) in milestone 5b. Solid: you can't walk through them.
+ */
+export interface StationObjectDefinition extends InteractiveObjectBase {
+  readonly objectKind: "station";
+  readonly footprint: FloorFootprint;
+  readonly heightInMetres: number;
+}
+
 /** Furniture that's just in the way: you can't walk through it, but it does nothing (yet). */
 export interface SolidFurnitureDefinition extends InteractiveObjectBase {
   readonly objectKind: "solidFurniture";
@@ -67,6 +77,7 @@ export type InteractiveObjectDefinition =
   | TippableObjectDefinition
   | MouthableObjectDefinition
   | ClimbableObjectDefinition
+  | StationObjectDefinition
   | SolidFurnitureDefinition;
 
 export type InteractiveObjectKind = InteractiveObjectDefinition["objectKind"];
@@ -210,6 +221,14 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     heightInMetres: 0.9,
   },
   {
+    objectKind: "station",
+    objectIdentifier: "nurseryChangingTable",
+    displayName: "changing table",
+    greyboxColor: "#e9d7f2",
+    footprint: { centre: { x: 3.2, z: 8.6 }, widthAlongX: 1.0, depthAlongZ: 0.5 },
+    heightInMetres: 0.9,
+  },
+  {
     objectKind: "climbable",
     objectIdentifier: "nurseryToyBox",
     displayName: "toy box",
@@ -284,10 +303,10 @@ export function distanceFromPositionToFootprint(position: FloorPosition, footpri
   return Math.hypot(outsideAlongX, outsideAlongZ);
 }
 
-/** Footprints you can't walk through: solid furniture, counters and climbables (unless you're standing on that one). */
+/** Footprints you can't walk through: solid furniture, stations, counters and climbables (unless you're standing on that one). */
 export function getBlockingFootprints(options: { readonly exceptClimbableIdentifier: string | null }): FloorFootprint[] {
   return interactiveObjectDefinitions.flatMap((objectDefinition) => {
-    if (objectDefinition.objectKind === "solidFurniture") {
+    if (objectDefinition.objectKind === "solidFurniture" || objectDefinition.objectKind === "station") {
       return [objectDefinition.footprint];
     }
     if (objectDefinition.objectKind === "climbable" && objectDefinition.objectIdentifier !== options.exceptClimbableIdentifier) {

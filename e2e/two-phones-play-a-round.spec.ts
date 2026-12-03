@@ -31,27 +31,37 @@ const driver = {
   pressContextButton: (phonePage: Page) => phonePage.evaluate(() => window.__cyrusTestDriver!.pressContextButton()),
 };
 
-/** Steers a phone's player towards a spot with the virtual stick, like a person would, until it's close. */
-async function walkTo(phonePage: Page, destination: { x: number; z: number }, closeEnoughInMetres = 0.5) {
-  for (let steeringAttempt = 0; steeringAttempt < 120; steeringAttempt += 1) {
-    const currentPosition = await driver.getLocalPlayerPosition(phonePage);
-    const offsetAlongX = destination.x - currentPosition.x;
-    const offsetAlongZ = destination.z - currentPosition.z;
-    const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
-    if (remainingDistance <= closeEnoughInMetres) {
-      break;
+/**
+ * Steers a phone's player towards a spot with the virtual stick, like a person would.
+ * Busy CI machines can lag between "hold stick" and "release stick", so it eases off near
+ * the target, and re-checks after letting go, correcting any overshoot.
+ */
+async function walkTo(phonePage: Page, destination: { x: number; z: number }, closeEnoughInMetres = 0.4) {
+  for (let approachAttempt = 0; approachAttempt < 4; approachAttempt += 1) {
+    for (let steeringStep = 0; steeringStep < 120; steeringStep += 1) {
+      const currentPosition = await driver.getLocalPlayerPosition(phonePage);
+      const offsetAlongX = destination.x - currentPosition.x;
+      const offsetAlongZ = destination.z - currentPosition.z;
+      const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
+      if (remainingDistance <= closeEnoughInMetres) {
+        break;
+      }
+      const stickStrength = Math.min(1, Math.max(0.25, remainingDistance / 2.5));
+      // Stick "up" walks north (towards -z), so flip z for the stick's y axis.
+      await driver.holdStick(
+        phonePage,
+        (offsetAlongX / remainingDistance) * stickStrength,
+        (-offsetAlongZ / remainingDistance) * stickStrength,
+      );
+      await phonePage.waitForTimeout(60);
     }
-    // Ease off the stick when close so slow test machines don't overshoot the target.
-    const stickStrength = Math.min(1, remainingDistance / 1.5);
-    // Stick "up" walks north (towards -z), so flip z for the stick's y axis.
-    await driver.holdStick(
-      phonePage,
-      (offsetAlongX / remainingDistance) * stickStrength,
-      (-offsetAlongZ / remainingDistance) * stickStrength,
-    );
-    await phonePage.waitForTimeout(100);
+    await driver.releaseStick(phonePage);
+    await phonePage.waitForTimeout(150);
+    const settledPosition = await driver.getLocalPlayerPosition(phonePage);
+    if (Math.hypot(destination.x - settledPosition.x, destination.z - settledPosition.z) <= closeEnoughInMetres + 0.3) {
+      return;
+    }
   }
-  await driver.releaseStick(phonePage);
 }
 
 test("two phones get matched, see each other move, and the parent tidies up", async ({ browser }) => {
@@ -96,9 +106,12 @@ test("two phones get matched, see each other move, and the parent tidies up", as
       Math.hypot(second.position.x - parentPosition.x, second.position.z - parentPosition.z),
   )[0]!;
   await walkTo(parentPhone, nearestClutterItem.position);
-  await expect(parentPhone.getByTestId("context-button")).toHaveText("Put this away");
-  const pressedInteraction = await driver.pressContextButton(parentPhone);
-  expect(pressedInteraction?.action).toBe("putClutterAway");
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Put this away");
+  const [interactionAboutToBePressed] = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getAvailableInteractions());
+  expect(interactionAboutToBePressed?.action).toBe("putClutterAway");
+  // Keyboard players press E for the context button.
+  await parentPhone.keyboard.press("KeyE");
+  const pressedInteraction = interactionAboutToBePressed;
   await expect
     .poll(async () => {
       const cyrusViewOfTheGame = await driver.getGameState(cyrusPhone);
@@ -110,4 +123,33 @@ test("two phones get matched, see each other move, and the parent tidies up", as
 
   // A screenshot check that the 3D scene actually drew something.
   expect((await parentPhone.locator("canvas").screenshot()).byteLength).toBeGreaterThan(5_000);
+});
+
+test("Cyrus cries with Space and the parent soothes him by holding E next to him", async ({ browser }) => {
+  // Waits out the 30-second tidy-up rush, so this test needs more time than the default.
+  test.setTimeout(120_000);
+  const parentPhone = await openPhone(browser, "iPhone 15", "Soothing parent", "Parent");
+  const cyrusPhone = await openPhone(browser, "Pixel 7", "Crying Cyrus", "Cyrus");
+  await parentPhone.getByTestId("play-button").click();
+  await expect(parentPhone.getByTestId("waiting-for-match")).toBeVisible();
+  await cyrusPhone.getByTestId("play-button").click();
+
+  // Cyrus's ability buttons are there (greyed out) while he naps, and light up once he's awake.
+  await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "tidyUpRush", { timeout: 15_000 });
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Still napping");
+  await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "cyrusAwake", { timeout: 45_000 });
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Cry");
+
+  await cyrusPhone.keyboard.press("Space");
+  await expect(parentPhone.getByTestId("crying-alert")).toBeVisible();
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Already crying");
+
+  // The parent walks over and holds E until Cyrus calms down.
+  const cyrusPosition = await driver.getLocalPlayerPosition(cyrusPhone);
+  await walkTo(parentPhone, cyrusPosition, 0.6);
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Hold to soothe");
+  await parentPhone.keyboard.down("KeyE");
+  await expect(parentPhone.getByTestId("crying-alert")).toBeHidden({ timeout: 5_000 });
+  await parentPhone.keyboard.up("KeyE");
+  await expect(cyrusPhone.getByTestId("happenings-feed")).toContainText("Cyrus is calm again");
 });

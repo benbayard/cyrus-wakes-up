@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { roleStartingPositions } from "@cyrus/shared/apartment";
-import { forfeitRound, type GameState } from "@cyrus/shared/game-rules";
+import { advanceGameClock, forfeitRound, type GameState, gameTuning } from "@cyrus/shared/game-rules";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectFakePhoneToGameRoom, connectFakePhoneToLobby } from "./test-websocket-client.ts";
 
@@ -207,5 +207,28 @@ describe("interactions through the game room", () => {
       (snapshot) => snapshot.gameState.phase === "tidyUpRush" && snapshot.gameState.booBooCount === 0,
     );
     expect(freshSnapshot.rolesWantingRematch).toEqual([]);
+  });
+});
+
+describe("abilities and holds through the game room", () => {
+  it("lets Cyrus cry once he's awake, and the parent soothe him by holding the button next to him", async () => {
+    const { parentRoomPhone, cyrusRoomPhone, changeRoomGameState } = await startMatchInGameRoom();
+    await changeRoomGameState((gameState) => {
+      const awakeState = advanceGameClock(gameState, gameTuning.tidyUpRushDurationInMilliseconds);
+      return { ...awakeState, playerPositions: { parent: { x: 3, z: 4 }, cyrus: { x: 3.5, z: 4 } } };
+    });
+
+    // Only Cyrus has abilities: the parent's phone trying one is ignored.
+    (parentRoomPhone as unknown as { send(message: unknown): void }).send({ type: "activateCyrusAbility", ability: "cry" });
+    cyrusRoomPhone.send({ type: "activateCyrusAbility", ability: "cry" });
+    await parentRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.gameState.cyrusStatus.isCrying);
+
+    parentRoomPhone.send({ type: "startHoldingInteraction", action: "sootheCyrus", targetIdentifier: null });
+    const calmSnapshot = await cyrusRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.phase === "cyrusAwake" && !snapshot.gameState.cyrusStatus.isCrying,
+      5_000,
+    );
+    expect(calmSnapshot.gameState.recentHappenings.at(-1)?.description).toContain("calm");
   });
 });

@@ -1,4 +1,5 @@
 import {
+  activateCyrusAbility,
   advanceGameClock,
   applyInteraction,
   applyReportedPosition,
@@ -10,7 +11,9 @@ import {
   type PlayerRole,
   putClutterItemAway,
   recordBooBoo,
+  startHoldingInteraction,
   startRound,
+  stopHoldingInteraction,
 } from "../game-rules/index.ts";
 import { createSeededRandomNumberGenerator } from "../random/index.ts";
 
@@ -32,7 +35,12 @@ export type ScriptedRoundEvent =
   /** Takes a step in some direction (as a phone would report it), for chaos testing. */
   | { readonly kind: "playerSteps"; readonly role: PlayerRole; readonly stepAlongX: number; readonly stepAlongZ: number }
   /** Presses the context button for one of whatever's available right now (picked by `choiceFraction`). */
-  | { readonly kind: "playerPressesContextButton"; readonly role: PlayerRole; readonly choiceFraction: number };
+  | { readonly kind: "playerPressesContextButton"; readonly role: PlayerRole; readonly choiceFraction: number }
+  /** Cyrus presses one of his ability buttons (picked by `choiceFraction`). */
+  | { readonly kind: "cyrusPressesAbilityButton"; readonly choiceFraction: number }
+  /** The parent starts holding the button on any hold-to-fill action available, or lets go. */
+  | { readonly kind: "parentStartsHolding"; readonly choiceFraction: number }
+  | { readonly kind: "parentLetsGo" };
 
 export interface TimedScriptedRoundEvent {
   readonly happensAtMillisecondsSinceRoundStart: number;
@@ -62,6 +70,20 @@ export function applyScriptedRoundEvent(gameState: GameState, scriptedEvent: Scr
       const chosenInteraction = availableInteractions[Math.floor(scriptedEvent.choiceFraction * availableInteractions.length)];
       return chosenInteraction ? applyInteraction(gameState, scriptedEvent.role, chosenInteraction).gameState : gameState;
     }
+    case "cyrusPressesAbilityButton": {
+      const abilities = ["cry", "soilDiaper", "gremlinMode", "wriggle"] as const;
+      const chosenAbility = abilities[Math.floor(scriptedEvent.choiceFraction * abilities.length)] ?? "cry";
+      return activateCyrusAbility(gameState, chosenAbility).gameState;
+    }
+    case "parentStartsHolding": {
+      const holdableInteractions = getAvailableInteractions(gameState, "parent").filter(
+        (availableInteraction) => availableInteraction.holdDurationInMilliseconds !== null,
+      );
+      const chosenInteraction = holdableInteractions[Math.floor(scriptedEvent.choiceFraction * holdableInteractions.length)];
+      return chosenInteraction ? startHoldingInteraction(gameState, "parent", chosenInteraction).gameState : gameState;
+    }
+    case "parentLetsGo":
+      return stopHoldingInteraction(gameState, "parent");
   }
 }
 
@@ -148,11 +170,23 @@ export function generateChaosBotEvents(options: {
         },
       };
     }
-    if (eventKindRoll < 0.99) {
+    if (eventKindRoll < 0.85) {
       return {
         happensAtMillisecondsSinceRoundStart,
         event: { kind: "playerPressesContextButton", role: randomRole, choiceFraction: nextRandomNumber() },
       };
+    }
+    if (eventKindRoll < 0.92) {
+      return {
+        happensAtMillisecondsSinceRoundStart,
+        event: { kind: "cyrusPressesAbilityButton", choiceFraction: nextRandomNumber() },
+      };
+    }
+    if (eventKindRoll < 0.96) {
+      return { happensAtMillisecondsSinceRoundStart, event: { kind: "parentStartsHolding", choiceFraction: nextRandomNumber() } };
+    }
+    if (eventKindRoll < 0.99) {
+      return { happensAtMillisecondsSinceRoundStart, event: { kind: "parentLetsGo" } };
     }
     return { happensAtMillisecondsSinceRoundStart, event: { kind: "playerForfeits", forfeitingRole: randomRole } };
   });

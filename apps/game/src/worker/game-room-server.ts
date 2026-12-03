@@ -1,5 +1,6 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
 import {
+  activateCyrusAbility,
   advanceGameClock,
   applyInteraction,
   applyReportedPosition,
@@ -10,7 +11,9 @@ import {
   getOpposingRole,
   isRoundInProgress,
   type PlayerRole,
+  startHoldingInteraction,
   startRound,
+  stopHoldingInteraction,
 } from "@cyrus/shared/game-rules";
 import {
   encodeOutgoingMessage,
@@ -168,6 +171,44 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         this.gameState = interactionResult.gameState;
         this.correctPlayersMovedByTheRules(positionsBeforeInteraction);
         this.broadcastSnapshot();
+        return;
+      }
+
+      case "startHoldingInteraction": {
+        const seat = this.getSeatForConnection(connection);
+        if (!seat) {
+          return;
+        }
+        const holdResult = startHoldingInteraction(this.gameState, seat.role, {
+          action: message.action,
+          targetIdentifier: message.targetIdentifier,
+        });
+        if (holdResult.wasStarted) {
+          this.gameState = holdResult.gameState;
+          this.broadcastSnapshot();
+        }
+        return;
+      }
+
+      case "stopHoldingInteraction": {
+        const seat = this.getSeatForConnection(connection);
+        if (seat) {
+          this.gameState = stopHoldingInteraction(this.gameState, seat.role);
+          this.broadcastSnapshot();
+        }
+        return;
+      }
+
+      case "activateCyrusAbility": {
+        const seat = this.getSeatForConnection(connection);
+        if (seat?.role !== "cyrus") {
+          return;
+        }
+        const abilityResult = activateCyrusAbility(this.gameState, message.ability);
+        if (abilityResult.wasUsed) {
+          this.gameState = abilityResult.gameState;
+          this.broadcastSnapshot();
+        }
         return;
       }
 

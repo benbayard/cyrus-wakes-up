@@ -57,6 +57,7 @@ function InteractiveObjectModel(props: {
 
   switch (objectDefinition.objectKind) {
     case "solidFurniture":
+    case "station":
       return (
         <FootprintBox
           footprint={objectDefinition.footprint}

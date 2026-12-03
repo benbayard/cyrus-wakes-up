@@ -35,6 +35,34 @@ export type InteractiveObjectState =
   | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" }
   | { readonly objectKind: "mouthable"; readonly mouthableStatus: "lyingAround" | "inCyrusMouth" | "putAwaySafely" | "eaten" };
 
+/** Cyrus's four ability slots: Space, 1, 2, 3 on a keyboard. */
+export type CyrusAbility = "cry" | "soilDiaper" | "gremlinMode" | "wriggle";
+
+/** Power-ups the parent earns from tasks finished on time (milestone 5b), held in slots 1–3. */
+export type PowerUpType =
+  | "cabinetLock"
+  | "drawerLatch"
+  | "pacifier"
+  | "babyGate"
+  | "playpen"
+  | "highChair"
+  | "squeakyToy"
+  | "fancyCoffee";
+
+/** One of the parent's power-up slots: a stack of the same item. */
+export interface PowerUpSlot {
+  readonly powerUpType: PowerUpType;
+  readonly quantity: number;
+}
+
+/** Something the parent is holding the button down for, filling a progress bar (soothing, changing, tasks). */
+export interface HeldInteraction {
+  readonly action: string;
+  readonly targetIdentifier: string | null;
+  readonly millisecondsHeld: number;
+  readonly millisecondsRequired: number;
+}
+
 export interface CyrusStatus {
   /** The object currently in his mouth, if any; the Uh-oh timer is running while this is set. */
   readonly mouthedObjectIdentifier: string | null;
@@ -44,6 +72,19 @@ export interface CyrusStatus {
   /** 0 = steady, 1 = falls off (boo-boo). */
   readonly wobbleMeterFraction: number;
   readonly isBeingCarried: boolean;
+
+  /** Milliseconds until each ability can be used again (0 = ready). Wriggle has no cooldown. */
+  readonly abilityCooldownMillisecondsRemaining: Readonly<Record<Exclude<CyrusAbility, "wriggle">, number>>;
+  /** Crying until the parent soothes him; drains morale meanwhile. */
+  readonly isCrying: boolean;
+  readonly hasDirtyDiaper: boolean;
+  readonly dirtyDiaperMillisecondsElapsed: number;
+  /** A dirty diaper causes at most one boo-boo, however long it's left. */
+  readonly hasDirtyDiaperAlreadyCausedBooBoo: boolean;
+  readonly soiledDiaperCount: number;
+  /** Gremlin mode: first he roars (standing still), then he's fast. */
+  readonly gremlinRoarMillisecondsRemaining: number;
+  readonly gremlinSpeedBurstMillisecondsRemaining: number;
 }
 
 export interface ParentStatus {
@@ -56,6 +97,9 @@ export interface ParentStatus {
    * free: they don't need the ability to be ready and don't start the cooldown.
    */
   readonly isCurrentCarryAFreeRescue: boolean;
+  readonly heldInteraction: HeldInteraction | null;
+  /** Slots 1, 2, 3. Empty slots are null. */
+  readonly powerUpSlots: readonly (PowerUpSlot | null)[];
 }
 
 /** A short line for the HUD's "what just happened" feed. Numbered so the client can animate new ones. */
@@ -96,6 +140,7 @@ function createStartingObjectState(objectDefinition: InteractiveObjectDefinition
     case "mouthable":
       return { objectKind: "mouthable", mouthableStatus: "lyingAround" };
     case "climbable":
+    case "station":
     case "solidFurniture":
       return null;
   }
@@ -138,8 +183,22 @@ export function createInitialGameState(options: { readonly randomSeed: number })
       climbingObjectIdentifier: null,
       wobbleMeterFraction: 0,
       isBeingCarried: false,
+      abilityCooldownMillisecondsRemaining: { cry: 0, soilDiaper: 0, gremlinMode: 0 },
+      isCrying: false,
+      hasDirtyDiaper: false,
+      dirtyDiaperMillisecondsElapsed: 0,
+      hasDirtyDiaperAlreadyCausedBooBoo: false,
+      soiledDiaperCount: 0,
+      gremlinRoarMillisecondsRemaining: 0,
+      gremlinSpeedBurstMillisecondsRemaining: 0,
     },
-    parentStatus: { carryMillisecondsRemaining: null, pickUpCooldownMillisecondsRemaining: 0, isCurrentCarryAFreeRescue: false },
+    parentStatus: {
+      carryMillisecondsRemaining: null,
+      pickUpCooldownMillisecondsRemaining: 0,
+      isCurrentCarryAFreeRescue: false,
+      heldInteraction: null,
+      powerUpSlots: Array.from({ length: gameTuning.parentPowerUpSlotCount }, () => null),
+    },
     recentHappenings: [],
   };
 }

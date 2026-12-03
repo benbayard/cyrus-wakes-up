@@ -30,7 +30,16 @@ export type InteractionAction =
   | "fishObjectOutOfMouth"
   | "pickUpCyrus"
   | "rescueCyrusOffFurniture"
-  | "putCyrusDown";
+  | "putCyrusDown"
+  // Parent, hold-to-fill
+  | "sootheCyrus"
+  | "changeDiaper";
+
+/**
+ * Which button triggers an interaction: the big context button (E), or the parent's
+ * Pick up button (Space), which handles everything about lifting Cyrus.
+ */
+export type InteractionInputSlot = "contextButton" | "pickUpButton";
 
 export interface InteractionRequest {
   readonly action: InteractionAction;
@@ -38,11 +47,20 @@ export interface InteractionRequest {
   readonly targetIdentifier: string | null;
 }
 
-export interface AvailableInteraction extends InteractionRequest {
+/** An interaction as the finder functions build it; optional fields get defaults in getAvailableInteractions. */
+interface InteractionCandidate extends InteractionRequest {
   readonly buttonLabel: string;
   readonly distanceInMetres: number;
   /** Lower comes first. Emergencies (fish it out, rescue) beat everything else for the parent. */
   readonly priority: number;
+  readonly holdDurationInMilliseconds?: number;
+  readonly inputSlot?: InteractionInputSlot;
+}
+
+export interface AvailableInteraction extends Omit<InteractionCandidate, "holdDurationInMilliseconds" | "inputSlot"> {
+  /** Non-null for hold-to-fill actions: the button must be held this long (soothing, changing, tasks). */
+  readonly holdDurationInMilliseconds: number | null;
+  readonly inputSlot: InteractionInputSlot;
 }
 
 const emergencyPriority = 0;
@@ -70,8 +88,8 @@ function findObjectInteractionsInReach(
   gameState: GameState,
   role: PlayerRole,
   playerPosition: FloorPosition,
-): AvailableInteraction[] {
-  const availableInteractions: AvailableInteraction[] = [];
+): InteractionCandidate[] {
+  const availableInteractions: InteractionCandidate[] = [];
   const reach = gameTuning.interactionReachInMetres;
 
   for (const objectDefinition of interactiveObjectDefinitions) {
@@ -190,7 +208,7 @@ function findObjectInteractionsInReach(
 }
 
 /** Interactions aimed at Cyrus himself (only the parent has these). */
-function findParentInteractionsWithCyrus(gameState: GameState): AvailableInteraction[] {
+function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandidate[] {
   const { cyrusStatus, parentStatus, playerPositions } = gameState;
   // When Cyrus is up on furniture, reaching the furniture is enough: you can grab him off the couch from either end.
   const climbedObject = cyrusStatus.climbingObjectIdentifier
@@ -201,7 +219,36 @@ function findParentInteractionsWithCyrus(gameState: GameState): AvailableInterac
       ? distanceFromPositionToFootprint(playerPositions.parent, climbedObject.footprint)
       : distanceBetweenFloorPositions(playerPositions.parent, playerPositions.cyrus);
   const isCyrusInReach = cyrusStatus.isBeingCarried || distanceToCyrus <= gameTuning.interactionReachInMetres;
-  const availableInteractions: AvailableInteraction[] = [];
+  const availableInteractions: InteractionCandidate[] = [];
+
+  if (cyrusStatus.isCrying && isCyrusInReach) {
+    availableInteractions.push({
+      action: "sootheCyrus",
+      targetIdentifier: null,
+      buttonLabel: "Hold to soothe",
+      distanceInMetres: distanceToCyrus,
+      priority: emergencyPriority,
+      holdDurationInMilliseconds: gameTuning.sootheHoldDurationInMilliseconds,
+    });
+  }
+
+  // Changing a diaper means carrying Cyrus to the changing table first.
+  const changingTable = getInteractiveObjectDefinition("nurseryChangingTable");
+  if (
+    cyrusStatus.hasDirtyDiaper &&
+    cyrusStatus.isBeingCarried &&
+    changingTable?.objectKind === "station" &&
+    distanceFromPositionToFootprint(playerPositions.parent, changingTable.footprint) <= gameTuning.interactionReachInMetres
+  ) {
+    availableInteractions.push({
+      action: "changeDiaper",
+      targetIdentifier: null,
+      buttonLabel: "Hold to change",
+      distanceInMetres: 0,
+      priority: emergencyPriority,
+      holdDurationInMilliseconds: gameTuning.diaperChangeHoldDurationInMilliseconds,
+    });
+  }
 
   if (cyrusStatus.mouthedObjectIdentifier !== null && isCyrusInReach) {
     const mouthedObjectName = getInteractiveObjectDefinition(cyrusStatus.mouthedObjectIdentifier)?.displayName ?? "it";
@@ -218,9 +265,10 @@ function findParentInteractionsWithCyrus(gameState: GameState): AvailableInterac
     availableInteractions.push({
       action: "putCyrusDown",
       targetIdentifier: null,
-      buttonLabel: "Put Cyrus down",
+      buttonLabel: "Put down",
       distanceInMetres: 0,
       priority: carryingPriority,
+      inputSlot: "pickUpButton",
     });
     return availableInteractions;
   }
@@ -234,17 +282,19 @@ function findParentInteractionsWithCyrus(gameState: GameState): AvailableInterac
     availableInteractions.push({
       action: "rescueCyrusOffFurniture",
       targetIdentifier: null,
-      buttonLabel: "Rescue Cyrus!",
+      buttonLabel: "Rescue!",
       distanceInMetres: distanceToCyrus,
       priority: emergencyPriority,
+      inputSlot: "pickUpButton",
     });
   } else if (parentStatus.pickUpCooldownMillisecondsRemaining <= 0) {
     availableInteractions.push({
       action: "pickUpCyrus",
       targetIdentifier: null,
-      buttonLabel: "Pick up Cyrus",
+      buttonLabel: "Pick up",
       distanceInMetres: distanceToCyrus,
       priority: ordinaryPriority,
+      inputSlot: "pickUpButton",
     });
   }
   return availableInteractions;
@@ -256,7 +306,7 @@ function findParentInteractionsWithCyrus(gameState: GameState): AvailableInterac
  */
 export function getAvailableInteractions(gameState: GameState, role: PlayerRole): AvailableInteraction[] {
   const { phase, cyrusStatus } = gameState;
-  let availableInteractions: AvailableInteraction[];
+  let availableInteractions: InteractionCandidate[];
 
   if (role === "cyrus") {
     // Cyrus naps through the tidy-up rush and can't reach anything while he's being carried.
@@ -276,11 +326,19 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
     availableInteractions = [...interactionsWithCyrus, ...objectInteractions];
   }
 
-  return availableInteractions.sort(
-    (firstInteraction, secondInteraction) =>
-      firstInteraction.priority - secondInteraction.priority ||
-      firstInteraction.distanceInMetres - secondInteraction.distanceInMetres,
-  );
+  return availableInteractions
+    .map(
+      (interactionCandidate): AvailableInteraction => ({
+        ...interactionCandidate,
+        holdDurationInMilliseconds: interactionCandidate.holdDurationInMilliseconds ?? null,
+        inputSlot: interactionCandidate.inputSlot ?? "contextButton",
+      }),
+    )
+    .sort(
+      (firstInteraction, secondInteraction) =>
+        firstInteraction.priority - secondInteraction.priority ||
+        firstInteraction.distanceInMetres - secondInteraction.distanceInMetres,
+    );
 }
 
 function setObjectState(gameState: GameState, objectIdentifier: string, objectState: InteractiveObjectState): GameState {
@@ -301,7 +359,8 @@ export function applyInteraction(
       availableInteraction.action === requestedInteraction.action &&
       availableInteraction.targetIdentifier === requestedInteraction.targetIdentifier,
   );
-  if (!matchingAvailableInteraction) {
+  // Hold-to-fill actions only happen through startHoldingInteraction + time passing.
+  if (!matchingAvailableInteraction || matchingAvailableInteraction.holdDurationInMilliseconds !== null) {
     return { gameState, wasApplied: false };
   }
 
@@ -429,5 +488,116 @@ export function applyInteraction(
 
     case "putCyrusDown":
       return { gameState: putCyrusDownWherever(gameState), wasApplied: true };
+
+    case "sootheCyrus":
+    case "changeDiaper":
+      // Never reached: hold-to-fill actions were turned away above.
+      return { gameState, wasApplied: false };
+  }
+}
+
+function findMatchingAvailableInteraction(
+  gameState: GameState,
+  role: PlayerRole,
+  requestedInteraction: InteractionRequest,
+): AvailableInteraction | undefined {
+  return getAvailableInteractions(gameState, role).find(
+    (availableInteraction) =>
+      availableInteraction.action === requestedInteraction.action &&
+      availableInteraction.targetIdentifier === requestedInteraction.targetIdentifier,
+  );
+}
+
+/** The parent pressed and is holding the button on a hold-to-fill action. */
+export function startHoldingInteraction(
+  gameState: GameState,
+  role: PlayerRole,
+  requestedInteraction: InteractionRequest,
+): { readonly gameState: GameState; readonly wasStarted: boolean } {
+  const matchingAvailableInteraction = findMatchingAvailableInteraction(gameState, role, requestedInteraction);
+  if (role !== "parent" || matchingAvailableInteraction?.holdDurationInMilliseconds == null) {
+    return { gameState, wasStarted: false };
+  }
+  const alreadyHeld = gameState.parentStatus.heldInteraction;
+  if (
+    alreadyHeld?.action === requestedInteraction.action &&
+    alreadyHeld.targetIdentifier === requestedInteraction.targetIdentifier
+  ) {
+    return { gameState, wasStarted: true };
+  }
+  return {
+    gameState: {
+      ...gameState,
+      parentStatus: {
+        ...gameState.parentStatus,
+        heldInteraction: {
+          action: requestedInteraction.action,
+          targetIdentifier: requestedInteraction.targetIdentifier,
+          millisecondsHeld: 0,
+          millisecondsRequired: matchingAvailableInteraction.holdDurationInMilliseconds,
+        },
+      },
+    },
+    wasStarted: true,
+  };
+}
+
+/** The parent let go of the button (progress on a hold is lost if you let go early). */
+export function stopHoldingInteraction(gameState: GameState, role: PlayerRole): GameState {
+  if (role !== "parent" || gameState.parentStatus.heldInteraction === null) {
+    return gameState;
+  }
+  return { ...gameState, parentStatus: { ...gameState.parentStatus, heldInteraction: null } };
+}
+
+/**
+ * Fills the parent's held progress bar. If what they're holding for stops being possible
+ * (walked away, the carry ran out), the hold is cancelled.
+ */
+export function advanceHeldInteraction(gameState: GameState, elapsedMilliseconds: number): GameState {
+  const heldInteraction = gameState.parentStatus.heldInteraction;
+  if (heldInteraction === null) {
+    return gameState;
+  }
+  const stillAvailable = findMatchingAvailableInteraction(gameState, "parent", {
+    action: heldInteraction.action as InteractionAction,
+    targetIdentifier: heldInteraction.targetIdentifier,
+  });
+  if (!stillAvailable) {
+    return stopHoldingInteraction(gameState, "parent");
+  }
+  const millisecondsHeld = heldInteraction.millisecondsHeld + elapsedMilliseconds;
+  if (millisecondsHeld < heldInteraction.millisecondsRequired) {
+    return {
+      ...gameState,
+      parentStatus: { ...gameState.parentStatus, heldInteraction: { ...heldInteraction, millisecondsHeld } },
+    };
+  }
+  return completeHeldInteraction(stopHoldingInteraction(gameState, "parent"), heldInteraction.action as InteractionAction);
+}
+
+function completeHeldInteraction(gameState: GameState, completedAction: InteractionAction): GameState {
+  switch (completedAction) {
+    case "sootheCyrus":
+      return addRecentHappening(
+        changeParentMorale(
+          { ...gameState, cyrusStatus: { ...gameState.cyrusStatus, isCrying: false } },
+          gameTuning.parentMoraleGainedForSoothing,
+        ),
+        "Shhh… Cyrus is calm again.",
+      );
+    case "changeDiaper":
+      return addRecentHappening(
+        changeParentMorale(
+          {
+            ...gameState,
+            cyrusStatus: { ...gameState.cyrusStatus, hasDirtyDiaper: false, dirtyDiaperMillisecondsElapsed: 0 },
+          },
+          gameTuning.parentMoraleGainedForChangingDiaper,
+        ),
+        "Fresh diaper!",
+      );
+    default:
+      return gameState;
   }
 }

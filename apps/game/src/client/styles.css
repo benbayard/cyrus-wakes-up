@@ -297,52 +297,6 @@ body,
   opacity: 0.5;
 }
 
-.context-button {
-  position: absolute;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
-  min-width: 150px;
-  max-width: 42vw;
-  min-height: 76px;
-  padding: 12px 18px;
-  border-radius: 40px;
-  border: none;
-  background: var(--sunny-orange);
-  color: var(--night-purple);
-  font-size: 1.05rem;
-  font-weight: 800;
-  pointer-events: auto;
-  box-shadow: 0 6px 0 rgb(0 0 0 / 0.3);
-}
-
-.context-button:active {
-  transform: translateY(3px);
-  box-shadow: 0 3px 0 rgb(0 0 0 / 0.3);
-}
-
-.context-button-idle {
-  background: rgb(255 255 255 / 0.18);
-  color: var(--warm-cream);
-  font-weight: 500;
-  font-size: 0.85rem;
-  box-shadow: none;
-}
-
-.context-button-emergency {
-  background: var(--boo-boo-red);
-  color: white;
-  animation: emergency-pulse 0.6s ease-in-out infinite alternate;
-}
-
-@keyframes emergency-pulse {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.06);
-  }
-}
-
 .hud-alerts {
   position: absolute;
   top: 64px;

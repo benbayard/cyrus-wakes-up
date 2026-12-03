@@ -1,5 +1,5 @@
 import { roleStartingPositions } from "@cyrus/shared/apartment";
-import type { InteractionRequest, PlayerRole } from "@cyrus/shared/game-rules";
+import type { CyrusAbility, InteractionRequest, PlayerRole } from "@cyrus/shared/game-rules";
 import { gameTuning } from "@cyrus/shared/game-rules";
 import {
   encodeOutgoingMessage,
@@ -113,6 +113,29 @@ export function sendInteractionRequest(interactionRequest: InteractionRequest): 
       action: interactionRequest.action,
       targetIdentifier: interactionRequest.targetIdentifier,
     });
+  }
+}
+
+/** Started holding the button on a hold-to-fill action; the room fills the progress bar while it's held. */
+export function sendStartHoldingInteraction(interactionRequest: InteractionRequest): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, {
+      type: "startHoldingInteraction",
+      action: interactionRequest.action,
+      targetIdentifier: interactionRequest.targetIdentifier,
+    });
+  }
+}
+
+export function sendStopHoldingInteraction(): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, { type: "stopHoldingInteraction" });
+  }
+}
+
+export function sendCyrusAbility(ability: CyrusAbility): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, { type: "activateCyrusAbility", ability });
   }
 }
 

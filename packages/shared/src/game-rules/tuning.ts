@@ -55,6 +55,32 @@ export const gameTuning = {
   parentMoraleGainedForCleaningUp: 3,
   parentMoraleGainedForFishingSomethingOut: 2,
 
+  // ── Cyrus's abilities (Space, 1, 2, 3) ──────────────────────────────────────
+  /** Cry: the parent's morale drains every second until they come and soothe him. */
+  cryCooldownInMilliseconds: 25_000,
+  parentMoraleDrainPerSecondWhileCyrusCries: 1.5,
+  /** Soothing: stand next to a crying Cyrus and hold the button this long. */
+  sootheHoldDurationInMilliseconds: 2_000,
+  parentMoraleGainedForSoothing: 2,
+
+  /** Soil diaper: a slow morale drain until changed; unchanged for too long is a boo-boo (once per diaper). */
+  soilDiaperCooldownInMilliseconds: 45_000,
+  maximumSoiledDiapersPerRound: 3,
+  parentMoraleDrainPerSecondWhileDiaperIsDirty: 0.5,
+  dirtyDiaperMillisecondsBeforeBooBoo: 20_000,
+  /** Changing: carry Cyrus to the changing table and hold the button this long. */
+  diaperChangeHoldDurationInMilliseconds: 3_000,
+  parentMoraleGainedForChangingDiaper: 3,
+
+  /** Gremlin mode: a roar (he stands still), then a burst of double speed. */
+  gremlinModeCooldownInMilliseconds: 30_000,
+  gremlinRoarDurationInMilliseconds: 1_000,
+  gremlinSpeedBurstDurationInMilliseconds: 5_000,
+  gremlinSpeedMultiplier: 2,
+
+  /** The parent's power-up slots (keys 1, 2, 3). Several of the same item stack in one slot. */
+  parentPowerUpSlotCount: 3,
+
   /** How many recent happenings ("Cyrus pulled down the vase!") the HUD keeps. */
   recentHappeningsToKeep: 4,
 } as const;

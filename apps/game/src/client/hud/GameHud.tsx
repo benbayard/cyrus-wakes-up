@@ -9,7 +9,7 @@ import {
 } from "@cyrus/shared/game-rules";
 import { sendRematchRequest } from "../network/game-room-connection.ts";
 import { useGameClientStore } from "../state/game-client-store.ts";
-import { ContextButton } from "./ContextButton.tsx";
+import { ActionBar } from "./ActionBar.tsx";
 
 /** One stable name per bandaid slot (one slot per boo-boo Cyrus needs to win). */
 const bandaidSlotNames = Array.from(
@@ -104,7 +104,7 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
 
       {latestGameState.phase !== "finished" && <CyrusAlerts myRole={myRole} />}
       <RecentHappeningsFeed />
-      {latestGameState.phase !== "finished" && latestGameState.phase !== "waitingForPlayers" && <ContextButton myRole={myRole} />}
+      {latestGameState.phase !== "finished" && latestGameState.phase !== "waitingForPlayers" && <ActionBar myRole={myRole} />}
 
       <div className="hud-latency">{roundTripLatencyInMilliseconds === null ? "" : `${roundTripLatencyInMilliseconds} ms`}</div>
     </div>
@@ -150,6 +150,31 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
         <div className="hud-alert hud-alert-urgent" data-testid="uh-oh-alert">
           {myRole === "parent" ? `UH-OH! Cyrus has the ${mouthedObjectName}!` : `Mmm, ${mouthedObjectName}…`}{" "}
           {(cyrusStatus.uhOhMillisecondsRemaining / 1000).toFixed(1)}s
+        </div>
+      )}
+      {cyrusStatus.isCrying && (
+        <div className="hud-alert hud-alert-urgent" data-testid="crying-alert">
+          {myRole === "parent" ? "Cyrus is crying! Go soothe him." : "WAAAH!"}
+        </div>
+      )}
+      {cyrusStatus.hasDirtyDiaper && (
+        <div className="hud-alert" data-testid="diaper-alert">
+          {myRole === "parent" ? "Stinky diaper! Carry him to the changing table." : "Heh heh…"}
+          {!cyrusStatus.hasDirtyDiaperAlreadyCausedBooBoo && (
+            <div className="hud-meter-track">
+              <div
+                className="hud-meter-fill hud-meter-fill-wobble"
+                style={{
+                  width: `${Math.min(1, cyrusStatus.dirtyDiaperMillisecondsElapsed / gameTuning.dirtyDiaperMillisecondsBeforeBooBoo) * 100}%`,
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {(cyrusStatus.gremlinRoarMillisecondsRemaining > 0 || cyrusStatus.gremlinSpeedBurstMillisecondsRemaining > 0) && (
+        <div className="hud-alert hud-alert-urgent" data-testid="gremlin-alert">
+          {cyrusStatus.gremlinRoarMillisecondsRemaining > 0 ? "ROOOAAAR!" : "Gremlin mode: double speed!"}
         </div>
       )}
       {cyrusStatus.climbingObjectIdentifier && (

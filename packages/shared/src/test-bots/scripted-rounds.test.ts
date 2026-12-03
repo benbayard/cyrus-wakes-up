@@ -94,6 +94,16 @@ describe("chaos bot invariants (property-based)", () => {
             (objectState) => objectState.objectKind === "mouthable" && objectState.mouthableStatus === "inCyrusMouth",
           );
           expect(objectsInMouth.length).toBeLessThanOrEqual(1);
+          // Ability bookkeeping stays sane: no negative cooldowns, never more diapers than allowed.
+          for (const cooldownRemaining of Object.values(gameState.cyrusStatus.abilityCooldownMillisecondsRemaining)) {
+            expect(cooldownRemaining).toBeGreaterThanOrEqual(0);
+          }
+          expect(gameState.cyrusStatus.soiledDiaperCount).toBeLessThanOrEqual(gameTuning.maximumSoiledDiapersPerRound);
+          // A hold never overfills its bar.
+          const heldInteraction = gameState.parentStatus.heldInteraction;
+          if (heldInteraction) {
+            expect(heldInteraction.millisecondsHeld).toBeLessThan(heldInteraction.millisecondsRequired);
+          }
         }
         // Every round ends by nap time at the latest.
         expect(finalGameState.phase).toBe("finished");

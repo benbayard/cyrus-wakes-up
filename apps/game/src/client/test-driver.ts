@@ -1,8 +1,7 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
 import type { AvailableInteraction, GameState } from "@cyrus/shared/game-rules";
-import { getInteractionsAvailableToThisPhone } from "./hud/ContextButton.tsx";
+import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/ActionBar.tsx";
 import { movementInput } from "./input/movement-input.ts";
-import { sendInteractionRequest } from "./network/game-room-connection.ts";
 import { type ClientScreen, liveMovementState, useGameClientStore } from "./state/game-client-store.ts";
 
 /**
@@ -53,11 +52,8 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
     getRemotePlayerPosition: () => liveMovementState.remotePlayerPositionSamples.at(-1)?.position ?? null,
     getAvailableInteractions: () => getMyAvailableInteractions(),
     pressContextButton: () => {
-      const bestInteraction = getMyAvailableInteractions()[0] ?? null;
-      if (bestInteraction) {
-        sendInteractionRequest({ action: bestInteraction.action, targetIdentifier: bestInteraction.targetIdentifier });
-      }
-      return bestInteraction;
+      const screen = useGameClientStore.getState().screen;
+      return screen.screenName === "inGame" ? pressContextButtonForRole(screen.myRole) : null;
     },
     holdStick: (stickX, stickY) => {
       movementInput.testDriverVector = { x: stickX, y: stickY };

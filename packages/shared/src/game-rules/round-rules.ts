@@ -4,6 +4,7 @@ import {
   getInteractiveObjectDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
+import { advanceCyrusAbilityTimers, getCyrusSpeedMultiplierFromAbilities, isCyrusRoaring } from "./cyrus-abilities.ts";
 import {
   addRecentHappening,
   countMessItemsOnTheFloor,
@@ -13,6 +14,7 @@ import {
   type PlayerRole,
   type RoundEndReason,
 } from "./game-state.ts";
+import { advanceHeldInteraction } from "./interactions.ts";
 import { gameTuning, parentMoraleSpeedBands } from "./tuning.ts";
 
 /**
@@ -138,6 +140,15 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
     }
   }
 
+  // Cyrus's abilities: cooldowns, crying and diaper drains, gremlin roar and speed.
+  updatedState = advanceCyrusAbilityTimers(updatedState, elapsedMilliseconds);
+  if (updatedState.phase === "finished") {
+    return updatedState;
+  }
+
+  // Whatever the parent is holding the button for (soothing, changing a diaper) fills up.
+  updatedState = advanceHeldInteraction(updatedState, elapsedMilliseconds);
+
   // The wobble meter: standing on furniture fills it; full means a tumble.
   if (updatedState.cyrusStatus.climbingObjectIdentifier !== null) {
     const wobbleMeterFraction =
@@ -188,6 +199,7 @@ export function putCyrusDownWherever(gameState: GameState): GameState {
     },
     cyrusStatus: { ...gameState.cyrusStatus, isBeingCarried: false },
     parentStatus: {
+      ...gameState.parentStatus,
       carryMillisecondsRemaining: null,
       // A free rescue off furniture doesn't use up the pick-up ability.
       pickUpCooldownMillisecondsRemaining: gameState.parentStatus.isCurrentCarryAFreeRescue
@@ -266,7 +278,7 @@ export function getParentMoraleSpeedBand(parentMorale: number): (typeof parentMo
 
 export function getMaximumMovementSpeedInMetresPerSecond(role: PlayerRole, gameState: GameState): number {
   if (role === "cyrus") {
-    return gameTuning.cyrusBaseCrawlingSpeedInMetresPerSecond;
+    return gameTuning.cyrusBaseCrawlingSpeedInMetresPerSecond * getCyrusSpeedMultiplierFromAbilities(gameState.cyrusStatus);
   }
   const carryingSlowdown = gameState.cyrusStatus.isBeingCarried ? gameTuning.parentCarryingSpeedMultiplier : 1;
   return (
@@ -276,9 +288,10 @@ export function getMaximumMovementSpeedInMetresPerSecond(role: PlayerRole, gameS
   );
 }
 
-/** Cyrus sleeps through the tidy-up rush, and can't crawl anywhere while he's being carried. */
+/** Cyrus sleeps through the tidy-up rush, can't crawl while carried, and freezes mid-roar. */
 export function canRoleMoveInCurrentPhase(role: PlayerRole, gameState: GameState): boolean {
-  if (role === "cyrus" && gameState.cyrusStatus.isBeingCarried) {
+  // He can't crawl while carried, and stands still mid-roar.
+  if (role === "cyrus" && (gameState.cyrusStatus.isBeingCarried || isCyrusRoaring(gameState.cyrusStatus))) {
     return false;
   }
   if (gameState.phase === "cyrusAwake") {
