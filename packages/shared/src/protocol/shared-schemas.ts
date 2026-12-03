@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GameState } from "../game-rules/game-state.ts";
+import type { InteractionAction } from "../game-rules/interactions.ts";
 
 /**
  * Schemas for values that appear inside several messages. The `satisfies` checks tie
@@ -17,6 +18,15 @@ export const floorPositionSchema = z.object({
   x: z.number().finite(),
   z: z.number().finite(),
 });
+
+export const interactiveObjectStateSchema = z.discriminatedUnion("objectKind", [
+  z.object({ objectKind: z.literal("openable"), isOpen: z.boolean() }),
+  z.object({ objectKind: z.literal("tippable"), tippableStatus: z.enum(["onSurface", "onFloor", "cleanedUp"]) }),
+  z.object({
+    objectKind: z.literal("mouthable"),
+    mouthableStatus: z.enum(["lyingAround", "inCyrusMouth", "putAwaySafely", "eaten"]),
+  }),
+]);
 
 export const gameStateSchema = z.object({
   phase: z.enum(["waitingForPlayers", "tidyUpRush", "cyrusAwake", "finished"]),
@@ -43,4 +53,33 @@ export const gameStateSchema = z.object({
       }),
     )
     .readonly(),
+  playerPositions: z.object({ parent: floorPositionSchema, cyrus: floorPositionSchema }),
+  objectStates: z.record(z.string(), interactiveObjectStateSchema),
+  cyrusStatus: z.object({
+    mouthedObjectIdentifier: z.string().nullable(),
+    uhOhMillisecondsRemaining: z.number().nullable(),
+    climbingObjectIdentifier: z.string().nullable(),
+    wobbleMeterFraction: z.number().min(0).max(1),
+    isBeingCarried: z.boolean(),
+  }),
+  parentStatus: z.object({
+    carryMillisecondsRemaining: z.number().nullable(),
+    pickUpCooldownMillisecondsRemaining: z.number().nonnegative(),
+    isCurrentCarryAFreeRescue: z.boolean(),
+  }),
+  recentHappenings: z.array(z.object({ happeningNumber: z.number().int(), description: z.string() })).readonly(),
 }) satisfies z.ZodType<GameState>;
+
+export const interactionActionSchema = z.enum([
+  "openObject",
+  "pullObjectDown",
+  "putObjectInMouth",
+  "climbOnto",
+  "closeObject",
+  "cleanUpObject",
+  "putClutterAway",
+  "fishObjectOutOfMouth",
+  "pickUpCyrus",
+  "rescueCyrusOffFurniture",
+  "putCyrusDown",
+]) satisfies z.ZodType<InteractionAction>;

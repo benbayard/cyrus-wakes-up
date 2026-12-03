@@ -1,5 +1,7 @@
-import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { roleStartingPositions } from "@cyrus/shared/apartment";
+import { forfeitRound, type GameState } from "@cyrus/shared/game-rules";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectFakePhoneToGameRoom, connectFakePhoneToLobby } from "./test-websocket-client.ts";
 
@@ -128,5 +130,82 @@ describe("game room", () => {
     const strangerPhone = rememberToClose(await connectFakePhoneToGameRoom("no-such-room"));
     strangerPhone.send({ type: "joinGameRoom", reconnectToken: "not-a-real-token-at-all" });
     expect((await strangerPhone.waitForMessage("gameRoomError")).errorCode).toBe("unknownReconnectToken");
+  });
+});
+
+/** Matches two fake phones and joins both to their game room, waiting for the tidy-up rush to begin. */
+async function startMatchInGameRoom() {
+  const { parentMatch, cyrusMatch } = await matchTwoFakePhones();
+  const parentRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(parentMatch.gameRoomIdentifier));
+  const cyrusRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(cyrusMatch.gameRoomIdentifier));
+  parentRoomPhone.send({ type: "joinGameRoom", reconnectToken: parentMatch.reconnectToken });
+  cyrusRoomPhone.send({ type: "joinGameRoom", reconnectToken: cyrusMatch.reconnectToken });
+  const tidyUpSnapshot = await parentRoomPhone.waitForMessage(
+    "gameRoomSnapshot",
+    (snapshot) => snapshot.gameState.phase === "tidyUpRush",
+  );
+  // Test-only peek inside the room's Durable Object, to set up situations without walking there.
+  const gameRoomStub = env.GameRoomServer.getByName(parentMatch.gameRoomIdentifier);
+  const changeRoomGameState = (changeGameState: (gameState: GameState) => GameState) =>
+    runInDurableObject(gameRoomStub, (gameRoomInstance) => {
+      const roomInternals = gameRoomInstance as unknown as { gameState: GameState };
+      roomInternals.gameState = changeGameState(roomInternals.gameState);
+    });
+  return { parentRoomPhone, cyrusRoomPhone, tidyUpSnapshot, changeRoomGameState };
+}
+
+describe("interactions through the game room", () => {
+  it("applies an interaction the parent is close enough to make, and both phones see it", async () => {
+    const { parentRoomPhone, cyrusRoomPhone, tidyUpSnapshot, changeRoomGameState } = await startMatchInGameRoom();
+    const firstClutterItem = tidyUpSnapshot.gameState.clutterItems[0]!;
+    await changeRoomGameState((gameState) => ({
+      ...gameState,
+      playerPositions: { ...gameState.playerPositions, parent: firstClutterItem.position },
+    }));
+
+    parentRoomPhone.send({
+      type: "requestInteraction",
+      action: "putClutterAway",
+      targetIdentifier: firstClutterItem.clutterItemIdentifier,
+    });
+    const snapshotAfterTidying = await cyrusRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) =>
+      snapshot.gameState.clutterItems.some(
+        (clutterItem) => clutterItem.clutterItemIdentifier === firstClutterItem.clutterItemIdentifier && clutterItem.isPutAway,
+      ),
+    );
+    expect(snapshotAfterTidying.gameState.phase).toBe("tidyUpRush");
+  });
+
+  it("ignores an interaction from too far away", async () => {
+    const { parentRoomPhone, changeRoomGameState } = await startMatchInGameRoom();
+    await changeRoomGameState((gameState) => ({
+      ...gameState,
+      playerPositions: { ...gameState.playerPositions, parent: { x: 11, z: 8.5 } },
+    }));
+    parentRoomPhone.send({ type: "requestInteraction", action: "closeObject", targetIdentifier: "kitchenUtensilDrawer" });
+    parentRoomPhone.send({ type: "requestInteraction", action: "putClutterAway", targetIdentifier: "livingRoomRugToys" });
+    const laterSnapshot = await parentRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.millisecondsElapsedInCurrentPhase > 500,
+    );
+    expect(laterSnapshot.gameState.clutterItems.every((clutterItem) => !clutterItem.isPutAway)).toBe(true);
+  });
+
+  it("starts a rematch with roles swapped once both players ask for one", async () => {
+    const { parentRoomPhone, cyrusRoomPhone, changeRoomGameState } = await startMatchInGameRoom();
+    await changeRoomGameState((gameState) => forfeitRound(gameState, "parent"));
+    await parentRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.gameState.phase === "finished");
+
+    parentRoomPhone.send({ type: "requestRematch" });
+    await cyrusRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.rolesWantingRematch.includes("parent"));
+    cyrusRoomPhone.send({ type: "requestRematch" });
+
+    expect((await parentRoomPhone.waitForMessage("rematchStarting")).yourRole).toBe("cyrus");
+    expect((await cyrusRoomPhone.waitForMessage("rematchStarting")).yourRole).toBe("parent");
+    const freshSnapshot = await parentRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.phase === "tidyUpRush" && snapshot.gameState.booBooCount === 0,
+    );
+    expect(freshSnapshot.rolesWantingRematch).toEqual([]);
   });
 });

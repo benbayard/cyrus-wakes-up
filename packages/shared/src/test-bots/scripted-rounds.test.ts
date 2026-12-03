@@ -58,9 +58,9 @@ describe("scripted rounds", () => {
 });
 
 describe("chaos bot invariants (property-based)", () => {
-  it("no random round ever breaks the basic rules of the game", () => {
+  it("no random round ever breaks the basic rules of the game, even with random moves and button presses", () => {
     fc.assert(
-      fc.property(fc.integer(), fc.integer({ min: 0, max: 80 }), (randomSeed, numberOfEvents) => {
+      fc.property(fc.integer(), fc.integer({ min: 0, max: 400 }), (randomSeed, numberOfEvents) => {
         const { everyGameStateInOrder, finalGameState } = runScriptedRound({
           randomSeed,
           scriptedEvents: generateChaosBotEvents({
@@ -78,6 +78,22 @@ describe("chaos bot invariants (property-based)", () => {
           expect(gameState.booBooCount).toBeLessThanOrEqual(gameTuning.booBooCountThatEndsTheRound);
           // A winner exists exactly when the round is over.
           expect(gameState.winningRole !== null).toBe(gameState.phase === "finished");
+          // The wobble meter stays a fraction, and the Uh-oh timer runs exactly while something's in his mouth.
+          expect(gameState.cyrusStatus.wobbleMeterFraction).toBeGreaterThanOrEqual(0);
+          expect(gameState.cyrusStatus.wobbleMeterFraction).toBeLessThan(1);
+          expect(gameState.cyrusStatus.uhOhMillisecondsRemaining !== null).toBe(
+            gameState.cyrusStatus.mouthedObjectIdentifier !== null,
+          );
+          // A carried Cyrus is wherever the parent is, and can't be on furniture at the same time.
+          if (gameState.cyrusStatus.isBeingCarried) {
+            expect(gameState.playerPositions.cyrus).toEqual(gameState.playerPositions.parent);
+            expect(gameState.cyrusStatus.climbingObjectIdentifier).toBeNull();
+          }
+          // At most one thing is ever in his mouth.
+          const objectsInMouth = Object.values(gameState.objectStates).filter(
+            (objectState) => objectState.objectKind === "mouthable" && objectState.mouthableStatus === "inCyrusMouth",
+          );
+          expect(objectsInMouth.length).toBeLessThanOrEqual(1);
         }
         // Every round ends by nap time at the latest.
         expect(finalGameState.phase).toBe("finished");

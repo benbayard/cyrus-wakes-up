@@ -27,9 +27,34 @@ const driver = {
   holdStick: (phonePage: Page, stickX: number, stickY: number) =>
     phonePage.evaluate(([x, y]) => window.__cyrusTestDriver!.holdStick(x, y), [stickX, stickY] as const),
   releaseStick: (phonePage: Page) => phonePage.evaluate(() => window.__cyrusTestDriver!.releaseStick()),
+  getGameState: (phonePage: Page) => phonePage.evaluate(() => window.__cyrusTestDriver!.getGameState()),
+  pressContextButton: (phonePage: Page) => phonePage.evaluate(() => window.__cyrusTestDriver!.pressContextButton()),
 };
 
-test("two phones get matched, start the tidy-up rush, and see each other move", async ({ browser }) => {
+/** Steers a phone's player towards a spot with the virtual stick, like a person would, until it's close. */
+async function walkTo(phonePage: Page, destination: { x: number; z: number }, closeEnoughInMetres = 0.5) {
+  for (let steeringAttempt = 0; steeringAttempt < 120; steeringAttempt += 1) {
+    const currentPosition = await driver.getLocalPlayerPosition(phonePage);
+    const offsetAlongX = destination.x - currentPosition.x;
+    const offsetAlongZ = destination.z - currentPosition.z;
+    const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
+    if (remainingDistance <= closeEnoughInMetres) {
+      break;
+    }
+    // Ease off the stick when close so slow test machines don't overshoot the target.
+    const stickStrength = Math.min(1, remainingDistance / 1.5);
+    // Stick "up" walks north (towards -z), so flip z for the stick's y axis.
+    await driver.holdStick(
+      phonePage,
+      (offsetAlongX / remainingDistance) * stickStrength,
+      (-offsetAlongZ / remainingDistance) * stickStrength,
+    );
+    await phonePage.waitForTimeout(100);
+  }
+  await driver.releaseStick(phonePage);
+}
+
+test("two phones get matched, see each other move, and the parent tidies up", async ({ browser }) => {
   const parentPhone = await openPhone(browser, "iPhone 15", "Parent bot", "Parent");
   const cyrusPhone = await openPhone(browser, "Pixel 7", "Cyrus bot", "Cyrus");
 
@@ -61,6 +86,27 @@ test("two phones get matched, start the tidy-up rush, and see each other move", 
   await cyrusPhone.waitForTimeout(500);
   await driver.releaseStick(cyrusPhone);
   expect(await driver.getLocalPlayerPosition(cyrusPhone)).toEqual(cyrusStartPosition);
+
+  // The parent walks to the nearest piece of starting clutter and puts it away; Cyrus's phone sees it go.
+  const gameStateAtStart = await driver.getGameState(cyrusPhone);
+  const parentPosition = await driver.getLocalPlayerPosition(parentPhone);
+  const nearestClutterItem = [...(gameStateAtStart?.clutterItems ?? [])].sort(
+    (first, second) =>
+      Math.hypot(first.position.x - parentPosition.x, first.position.z - parentPosition.z) -
+      Math.hypot(second.position.x - parentPosition.x, second.position.z - parentPosition.z),
+  )[0]!;
+  await walkTo(parentPhone, nearestClutterItem.position);
+  await expect(parentPhone.getByTestId("context-button")).toHaveText("Put this away");
+  const pressedInteraction = await driver.pressContextButton(parentPhone);
+  expect(pressedInteraction?.action).toBe("putClutterAway");
+  await expect
+    .poll(async () => {
+      const cyrusViewOfTheGame = await driver.getGameState(cyrusPhone);
+      return cyrusViewOfTheGame?.clutterItems.find(
+        (clutterItem) => clutterItem.clutterItemIdentifier === pressedInteraction?.targetIdentifier,
+      )?.isPutAway;
+    })
+    .toBe(true);
 
   // A screenshot check that the 3D scene actually drew something.
   expect((await parentPhone.locator("canvas").screenshot()).byteLength).toBeGreaterThan(5_000);

@@ -4,12 +4,15 @@ A two-player phone game for Cyrus's first birthday. One player is Cyrus, fresh o
 
 The full design lives in the game plan doc: <https://claude.ai/artifact/XYv4jCpKaGU7fAxkWN7Hxu>
 
-## What's here (milestones 1–2)
+## What's here (milestones 1–4)
 
-- Matchmaking: tap **Play** to be paired with anyone waiting, or share a 4-letter party code.
-- A greybox apartment where both players move around and see each other in real time.
+- Matchmaking: tap **Play** to be paired with anyone waiting, or share a 4-letter party code. **Rematch** swaps roles.
+- A greybox apartment with furniture you bump into, and both players moving in real time.
 - The round clock: a 30-second tidy-up rush, then 2 in-game hours compressed into 5 real minutes, with Majora's Mask-style banners.
-- Parent morale, boo-boos and win/lose rules (not yet triggered by gameplay; that's milestone 4–5).
+- One context button that relabels itself for whatever is in reach:
+  - **Cyrus** opens drawers and cabinets, pulls things down (some break), tastes small things (5-second "Uh-oh!" timer) and climbs furniture (a wobble meter fills; full = he tumbles).
+  - **The parent** puts clutter away, closes things, cleans up, fishes things out of Cyrus's mouth, and picks Cyrus up. Pick up is an ability: 8 seconds of carrying, then a 15-second cooldown. Rescuing him off wobbly furniture is free.
+- Boo-boos, mess draining morale, and win/lose all driven by gameplay.
 
 ## Layout
 

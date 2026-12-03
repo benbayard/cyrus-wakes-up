@@ -34,6 +34,29 @@ export const gameTuning = {
 
   /** How many clutter items the apartment starts with. */
   startingClutterItemCount: 5,
+
+  /** How close (metres, from the player to the object's edge) you must be to interact with something. */
+  interactionReachInMetres: 1.0,
+
+  /** Cyrus put something in his mouth: the parent has this long to fish it out before it's a boo-boo. */
+  uhOhTimerDurationInMilliseconds: 5_000,
+  /** Standing on furniture fills the wobble meter in this long; a full meter means he falls (boo-boo). */
+  wobbleMeterFillDurationInMilliseconds: 4_000,
+
+  /** "Pick up Cyrus" is a parent ability: how long they can hold him, and the wait before they can again. */
+  parentMaximumCarryDurationInMilliseconds: 8_000,
+  parentPickUpCooldownInMilliseconds: 15_000,
+  /** Carrying a wriggly one-year-old slows you down. */
+  parentCarryingSpeedMultiplier: 0.8,
+
+  /** Every mess on the floor (leftover clutter, things Cyrus knocked down) slowly drains morale. */
+  parentMoraleDrainPerMessItemPerSecond: 0.03,
+  parentMoraleLostWhenSomethingBreaks: 5,
+  parentMoraleGainedForCleaningUp: 3,
+  parentMoraleGainedForFishingSomethingOut: 2,
+
+  /** How many recent happenings ("Cyrus pulled down the vase!") the HUD keeps. */
+  recentHappeningsToKeep: 4,
 } as const;
 
 /**

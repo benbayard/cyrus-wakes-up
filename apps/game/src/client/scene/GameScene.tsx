@@ -1,4 +1,10 @@
-import { apartmentOuterBounds, clampPositionToApartmentBounds, type FloorPosition } from "@cyrus/shared/apartment";
+import {
+  apartmentOuterBounds,
+  clampPositionToApartmentBounds,
+  type FloorPosition,
+  getBlockingFootprints,
+  pushPositionOutOfFurniture,
+} from "@cyrus/shared/apartment";
 import {
   canRoleMoveInCurrentPhase,
   type GameState,
@@ -12,10 +18,25 @@ import { Vector3 } from "three";
 import { getCombinedMovementVector } from "../input/movement-input.ts";
 import { liveMovementState, useGameClientStore } from "../state/game-client-store.ts";
 import { ApartmentGreybox } from "./ApartmentGreybox.tsx";
+import { FurnitureGreybox, getCyrusStandingHeight } from "./FurnitureGreybox.tsx";
 import { PlayerAvatar } from "./PlayerAvatar.tsx";
 
 /** Shared empty list so the store selector returns the same value until clutter actually arrives. */
 const noClutterYet: readonly never[] = [];
+
+/** Roughly how wide each character is, for sliding along furniture. */
+const avatarRadiusInMetres: Record<PlayerRole, number> = { parent: 0.25, cyrus: 0.28 };
+
+/** Height to draw Cyrus at: in the parent's arms, on top of furniture, or on the floor. */
+function getCyrusDrawingHeight(gameState: GameState | null): number {
+  if (!gameState) {
+    return 0;
+  }
+  if (gameState.cyrusStatus.isBeingCarried) {
+    return 0.9;
+  }
+  return getCyrusStandingHeight(gameState.cyrusStatus.climbingObjectIdentifier);
+}
 
 /** The other player is drawn this far in the past so there are always two samples to blend between. */
 const remotePlayerInterpolationDelayInMilliseconds = 100;
@@ -30,6 +51,7 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
       <hemisphereLight args={["#fff6e8", "#5a4a6e", 1.1]} />
       <ApartmentSunlight />
       <ApartmentGreybox clutterItems={clutterItems} />
+      <FurnitureGreybox />
       <LocallyControlledPlayer myRole={myRole} />
       <InterpolatedRemotePlayer opponentRole={opponentRole} />
     </Canvas>
@@ -99,13 +121,25 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
         x: liveMovementState.localPlayerPosition.x + movementVector.x * metresThisFrame,
         z: liveMovementState.localPlayerPosition.z - movementVector.y * metresThisFrame,
       };
-      liveMovementState.localPlayerPosition = clampPositionToApartmentBounds(requestedPosition);
+      // Slide along furniture instead of walking through it (Cyrus can walk around on top of what he's climbed).
+      const blockingFootprints = getBlockingFootprints({
+        exceptClimbableIdentifier: myRole === "cyrus" ? latestGameState.cyrusStatus.climbingObjectIdentifier : null,
+      });
+      liveMovementState.localPlayerPosition = pushPositionOutOfFurniture(
+        clampPositionToApartmentBounds(requestedPosition),
+        avatarRadiusInMetres[myRole],
+        blockingFootprints,
+      );
       liveMovementState.localPlayerHeadingInRadians = Math.atan2(-movementVector.x, movementVector.y);
     }
 
     const avatarGroup = avatarGroupRef.current;
     if (avatarGroup) {
-      avatarGroup.position.set(liveMovementState.localPlayerPosition.x, 0, liveMovementState.localPlayerPosition.z);
+      avatarGroup.position.set(
+        liveMovementState.localPlayerPosition.x,
+        myRole === "cyrus" ? getCyrusDrawingHeight(latestGameState) : 0,
+        liveMovementState.localPlayerPosition.z,
+      );
       avatarGroup.rotation.y = liveMovementState.localPlayerHeadingInRadians;
     }
 
@@ -142,6 +176,17 @@ function InterpolatedRemotePlayer({ opponentRole }: { readonly opponentRole: Pla
     if (!avatarGroup || !newestSample) {
       return;
     }
+    const latestGameState = useGameClientStore.getState().latestGameState;
+    // The parent's own phone draws a carried Cyrus right in their arms, with no network delay.
+    if (opponentRole === "cyrus" && latestGameState?.cyrusStatus.isBeingCarried) {
+      avatarGroup.position.set(
+        liveMovementState.localPlayerPosition.x,
+        getCyrusDrawingHeight(latestGameState),
+        liveMovementState.localPlayerPosition.z,
+      );
+      avatarGroup.rotation.y = liveMovementState.localPlayerHeadingInRadians;
+      return;
+    }
     const renderTimeInMilliseconds = performance.now() - remotePlayerInterpolationDelayInMilliseconds;
     let olderSample = samples[0] ?? newestSample;
     let newerSample = newestSample;
@@ -165,7 +210,7 @@ function InterpolatedRemotePlayer({ opponentRole }: { readonly opponentRole: Pla
         : 1;
     avatarGroup.position.set(
       olderSample.position.x + (newerSample.position.x - olderSample.position.x) * blendFraction,
-      0,
+      opponentRole === "cyrus" ? getCyrusDrawingHeight(latestGameState) : 0,
       olderSample.position.z + (newerSample.position.z - olderSample.position.z) * blendFraction,
     );
     avatarGroup.rotation.y = newerSample.headingInRadians;

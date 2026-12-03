@@ -1,4 +1,18 @@
-import { type GameState, getOpposingRole, isRoundInProgress, type PlayerRole, type RoundEndReason } from "./game-state.ts";
+import {
+  clampPositionToApartmentBounds,
+  getBlockingFootprints,
+  getInteractiveObjectDefinition,
+  pushPositionOutOfFurniture,
+} from "../apartment/index.ts";
+import {
+  addRecentHappening,
+  countMessItemsOnTheFloor,
+  type GameState,
+  getOpposingRole,
+  isRoundInProgress,
+  type PlayerRole,
+  type RoundEndReason,
+} from "./game-state.ts";
 import { gameTuning, parentMoraleSpeedBands } from "./tuning.ts";
 
 /**
@@ -28,8 +42,9 @@ export function startRound(gameState: GameState): GameState {
 
 /**
  * Moves the round forward by `elapsedMilliseconds` of real time, handling the
- * tidy-up → awake → nap-time transitions. Time spent past a phase boundary carries into
- * the next phase so large steps (as in tests) land in the right place.
+ * tidy-up → awake → nap-time transitions and every timer that runs while Cyrus is awake
+ * (Uh-oh, wobble, carrying, cooldowns, mess). Time spent past a phase boundary carries
+ * into the next phase so large steps (as in tests) land in the right place.
  */
 export function advanceGameClock(gameState: GameState, elapsedMilliseconds: number): GameState {
   if (!isRoundInProgress(gameState) || elapsedMilliseconds <= 0) {
@@ -43,17 +58,144 @@ export function advanceGameClock(gameState: GameState, elapsedMilliseconds: numb
       return { ...gameState, millisecondsElapsedInCurrentPhase: millisecondsElapsedAfterStep };
     }
     const leftoverMillisecondsAfterCyrusWakes = millisecondsElapsedAfterStep - gameTuning.tidyUpRushDurationInMilliseconds;
-    const cyrusJustWokeUpState: GameState = { ...gameState, phase: "cyrusAwake", millisecondsElapsedInCurrentPhase: 0 };
+    const cyrusJustWokeUpState: GameState = addRecentHappening(
+      { ...gameState, phase: "cyrusAwake", millisecondsElapsedInCurrentPhase: 0 },
+      "Cyrus is awake!",
+    );
     return advanceGameClock(cyrusJustWokeUpState, leftoverMillisecondsAfterCyrusWakes);
   }
 
-  // phase is "cyrusAwake": reaching the end of the awake period means nap time.
+  // phase is "cyrusAwake": run the timers for exactly the time left before nap time.
+  const millisecondsUntilNapTime = gameTuning.awakeRoundDurationInRealMilliseconds - gameState.millisecondsElapsedInCurrentPhase;
+  const millisecondsToSimulate = Math.min(elapsedMilliseconds, millisecondsUntilNapTime);
+  const stateAfterTimers = advanceAwakeTimers(gameState, millisecondsToSimulate);
+  if (stateAfterTimers.phase === "finished") {
+    return stateAfterTimers;
+  }
   if (millisecondsElapsedAfterStep >= gameTuning.awakeRoundDurationInRealMilliseconds) {
     // Boo-boos and morale end the round the instant they hit their limits, so if we got
     // here the parent has kept Cyrus safe enough and stayed above zero morale.
-    return endRound(gameState, "parent", "cyrusFellAsleepSafely");
+    return endRound(stateAfterTimers, "parent", "cyrusFellAsleepSafely");
   }
-  return { ...gameState, millisecondsElapsedInCurrentPhase: millisecondsElapsedAfterStep };
+  return { ...stateAfterTimers, millisecondsElapsedInCurrentPhase: millisecondsElapsedAfterStep };
+}
+
+/** Everything that ticks while Cyrus is awake. */
+function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): GameState {
+  let updatedState = gameState;
+
+  // Mess on the floor slowly wears the parent down.
+  const messItemCount = countMessItemsOnTheFloor(updatedState);
+  if (messItemCount > 0) {
+    updatedState = changeParentMorale(
+      updatedState,
+      -messItemCount * gameTuning.parentMoraleDrainPerMessItemPerSecond * (elapsedMilliseconds / 1000),
+    );
+    if (updatedState.phase === "finished") {
+      return updatedState;
+    }
+  }
+
+  // Parent ability timers: the pick-up cooldown, and how much longer they can hold Cyrus.
+  const { parentStatus } = updatedState;
+  updatedState = {
+    ...updatedState,
+    parentStatus: {
+      ...parentStatus,
+      pickUpCooldownMillisecondsRemaining: Math.max(0, parentStatus.pickUpCooldownMillisecondsRemaining - elapsedMilliseconds),
+      carryMillisecondsRemaining:
+        parentStatus.carryMillisecondsRemaining === null
+          ? null
+          : Math.max(0, parentStatus.carryMillisecondsRemaining - elapsedMilliseconds),
+    },
+  };
+  if (updatedState.parentStatus.carryMillisecondsRemaining === 0) {
+    updatedState = addRecentHappening(putCyrusDownWherever(updatedState), "The parent's arms gave out. Cyrus is down!");
+  }
+
+  // The Uh-oh timer: something's in Cyrus's mouth and the parent hasn't fished it out.
+  const { cyrusStatus } = updatedState;
+  if (cyrusStatus.uhOhMillisecondsRemaining !== null && cyrusStatus.mouthedObjectIdentifier !== null) {
+    const uhOhMillisecondsRemaining = cyrusStatus.uhOhMillisecondsRemaining - elapsedMilliseconds;
+    if (uhOhMillisecondsRemaining > 0) {
+      updatedState = { ...updatedState, cyrusStatus: { ...cyrusStatus, uhOhMillisecondsRemaining } };
+    } else {
+      const swallowedObjectIdentifier = cyrusStatus.mouthedObjectIdentifier;
+      const swallowedObjectName = getInteractiveObjectDefinition(swallowedObjectIdentifier)?.displayName ?? "something";
+      updatedState = {
+        ...updatedState,
+        objectStates: {
+          ...updatedState.objectStates,
+          [swallowedObjectIdentifier]: { objectKind: "mouthable", mouthableStatus: "eaten" },
+        },
+        cyrusStatus: { ...cyrusStatus, mouthedObjectIdentifier: null, uhOhMillisecondsRemaining: null },
+      };
+      updatedState = addRecentHappening(updatedState, `Cyrus ate the ${swallowedObjectName}. Boo-boo!`);
+      updatedState = recordBooBoo(updatedState);
+      if (updatedState.phase === "finished") {
+        return updatedState;
+      }
+    }
+  }
+
+  // The wobble meter: standing on furniture fills it; full means a tumble.
+  if (updatedState.cyrusStatus.climbingObjectIdentifier !== null) {
+    const wobbleMeterFraction =
+      updatedState.cyrusStatus.wobbleMeterFraction + elapsedMilliseconds / gameTuning.wobbleMeterFillDurationInMilliseconds;
+    if (wobbleMeterFraction < 1) {
+      updatedState = { ...updatedState, cyrusStatus: { ...updatedState.cyrusStatus, wobbleMeterFraction } };
+    } else {
+      updatedState = makeCyrusFallOffFurniture(updatedState);
+    }
+  }
+
+  return updatedState;
+}
+
+/** Cyrus's wobble meter filled up: he tumbles off the side of the furniture he was on. */
+function makeCyrusFallOffFurniture(gameState: GameState): GameState {
+  const climbedObject = gameState.cyrusStatus.climbingObjectIdentifier
+    ? getInteractiveObjectDefinition(gameState.cyrusStatus.climbingObjectIdentifier)
+    : undefined;
+  const landingPosition =
+    climbedObject && "footprint" in climbedObject
+      ? clampPositionToApartmentBounds({
+          x: gameState.playerPositions.cyrus.x,
+          z: climbedObject.footprint.centre.z + climbedObject.footprint.depthAlongZ / 2 + 0.35,
+        })
+      : gameState.playerPositions.cyrus;
+  const stateAfterFall: GameState = {
+    ...gameState,
+    playerPositions: { ...gameState.playerPositions, cyrus: landingPosition },
+    cyrusStatus: { ...gameState.cyrusStatus, climbingObjectIdentifier: null, wobbleMeterFraction: 0 },
+  };
+  return recordBooBoo(
+    addRecentHappening(stateAfterFall, `Cyrus tumbled off the ${climbedObject?.displayName ?? "furniture"}. Boo-boo!`),
+  );
+}
+
+/** Releases Cyrus at the parent's feet (used when the carry timer runs out, and by "Put down"). */
+export function putCyrusDownWherever(gameState: GameState): GameState {
+  return {
+    ...gameState,
+    playerPositions: {
+      ...gameState.playerPositions,
+      cyrus: pushPositionOutOfFurniture(
+        gameState.playerPositions.parent,
+        0.25,
+        getBlockingFootprints({ exceptClimbableIdentifier: null }),
+      ),
+    },
+    cyrusStatus: { ...gameState.cyrusStatus, isBeingCarried: false },
+    parentStatus: {
+      carryMillisecondsRemaining: null,
+      // A free rescue off furniture doesn't use up the pick-up ability.
+      pickUpCooldownMillisecondsRemaining: gameState.parentStatus.isCurrentCarryAFreeRescue
+        ? gameState.parentStatus.pickUpCooldownMillisecondsRemaining
+        : gameTuning.parentPickUpCooldownInMilliseconds,
+      isCurrentCarryAFreeRescue: false,
+    },
+  };
 }
 
 /** Cyrus got hurt. Costs morale and can end the round immediately. */
@@ -126,11 +268,19 @@ export function getMaximumMovementSpeedInMetresPerSecond(role: PlayerRole, gameS
   if (role === "cyrus") {
     return gameTuning.cyrusBaseCrawlingSpeedInMetresPerSecond;
   }
-  return gameTuning.parentBaseWalkingSpeedInMetresPerSecond * getParentMoraleSpeedBand(gameState.parentMorale).speedMultiplier;
+  const carryingSlowdown = gameState.cyrusStatus.isBeingCarried ? gameTuning.parentCarryingSpeedMultiplier : 1;
+  return (
+    gameTuning.parentBaseWalkingSpeedInMetresPerSecond *
+    getParentMoraleSpeedBand(gameState.parentMorale).speedMultiplier *
+    carryingSlowdown
+  );
 }
 
-/** Cyrus sleeps through the tidy-up rush, so only the parent may move during it. */
+/** Cyrus sleeps through the tidy-up rush, and can't crawl anywhere while he's being carried. */
 export function canRoleMoveInCurrentPhase(role: PlayerRole, gameState: GameState): boolean {
+  if (role === "cyrus" && gameState.cyrusStatus.isBeingCarried) {
+    return false;
+  }
   if (gameState.phase === "cyrusAwake") {
     return true;
   }

@@ -1,3 +1,4 @@
+import { getInteractiveObjectDefinition } from "@cyrus/shared/apartment";
 import {
   formatRemainingInGameTime,
   gameTuning,
@@ -6,7 +7,9 @@ import {
   type PlayerRole,
   type RoundEndReason,
 } from "@cyrus/shared/game-rules";
+import { sendRematchRequest } from "../network/game-room-connection.ts";
 import { useGameClientStore } from "../state/game-client-store.ts";
+import { ContextButton } from "./ContextButton.tsx";
 
 /** One stable name per bandaid slot (one slot per boo-boo Cyrus needs to win). */
 const bandaidSlotNames = Array.from(
@@ -24,6 +27,7 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
   const roundTripLatencyInMilliseconds = useGameClientStore((state) => state.roundTripLatencyInMilliseconds);
   const visibleErrorMessage = useGameClientStore((state) => state.visibleErrorMessage);
   const returnToHome = useGameClientStore((state) => state.returnToHome);
+  const rolesWantingRematch = useGameClientStore((state) => state.rolesWantingRematch);
 
   if (!latestGameState) {
     return <div className="hud-centre-card">Joining the game…</div>;
@@ -78,11 +82,29 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
         <div className="hud-centre-card hud-result-card" data-testid="result-card">
           <div className="hud-result-title">{latestGameState.winningRole === myRole ? "You win!" : "You lose!"}</div>
           <div>{describeRoundEnd(latestGameState.roundEndReason)}</div>
-          <button type="button" className="big-button" onClick={returnToHome}>
-            Back to lobby
-          </button>
+          <div className="hud-result-buttons">
+            <button
+              type="button"
+              className="big-button"
+              data-testid="rematch-button"
+              disabled={rolesWantingRematch.includes(myRole)}
+              onClick={sendRematchRequest}
+            >
+              {rolesWantingRematch.includes(myRole) ? `Waiting for ${opponentNickname}…` : "Rematch (swap roles)"}
+            </button>
+            <button type="button" className="secondary-button" onClick={returnToHome}>
+              Back to lobby
+            </button>
+          </div>
+          {rolesWantingRematch.length > 0 && !rolesWantingRematch.includes(myRole) && (
+            <div className="hud-small">{opponentNickname} wants a rematch!</div>
+          )}
         </div>
       )}
+
+      {latestGameState.phase !== "finished" && <CyrusAlerts myRole={myRole} />}
+      <RecentHappeningsFeed />
+      {latestGameState.phase !== "finished" && latestGameState.phase !== "waitingForPlayers" && <ContextButton myRole={myRole} />}
 
       <div className="hud-latency">{roundTripLatencyInMilliseconds === null ? "" : `${roundTripLatencyInMilliseconds} ms`}</div>
     </div>
@@ -104,4 +126,69 @@ function describeRoundEnd(roundEndReason: RoundEndReason | null): string {
     case null:
       return "";
   }
+}
+
+/**
+ * The big urgent banners: something's in Cyrus's mouth, he's wobbling on furniture, or the
+ * parent's arms are about to give out. Worded for whoever is looking at them.
+ */
+function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
+  const cyrusStatus = useGameClientStore((state) => state.latestGameState?.cyrusStatus);
+  const carryMillisecondsRemaining = useGameClientStore(
+    (state) => state.latestGameState?.parentStatus.carryMillisecondsRemaining,
+  );
+  if (!cyrusStatus) {
+    return null;
+  }
+  const mouthedObjectName = cyrusStatus.mouthedObjectIdentifier
+    ? (getInteractiveObjectDefinition(cyrusStatus.mouthedObjectIdentifier)?.displayName ?? "something")
+    : null;
+
+  return (
+    <div className="hud-alerts">
+      {mouthedObjectName && cyrusStatus.uhOhMillisecondsRemaining !== null && (
+        <div className="hud-alert hud-alert-urgent" data-testid="uh-oh-alert">
+          {myRole === "parent" ? `UH-OH! Cyrus has the ${mouthedObjectName}!` : `Mmm, ${mouthedObjectName}…`}{" "}
+          {(cyrusStatus.uhOhMillisecondsRemaining / 1000).toFixed(1)}s
+        </div>
+      )}
+      {cyrusStatus.climbingObjectIdentifier && (
+        <div className="hud-alert" data-testid="wobble-alert">
+          {myRole === "parent" ? "Cyrus is climbing!" : "Wobble…"}
+          <div className="hud-meter-track">
+            <div
+              className="hud-meter-fill hud-meter-fill-wobble"
+              style={{ width: `${cyrusStatus.wobbleMeterFraction * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
+      {cyrusStatus.isBeingCarried && carryMillisecondsRemaining != null && (
+        <div className="hud-alert">
+          {myRole === "parent" ? "Arms getting tired…" : "Up, up, up!"}
+          <div className="hud-meter-track">
+            <div
+              className="hud-meter-fill"
+              style={{ width: `${(carryMillisecondsRemaining / gameTuning.parentMaximumCarryDurationInMilliseconds) * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A short "what just happened" feed, so both players hear about the vase. */
+function RecentHappeningsFeed() {
+  const recentHappenings = useGameClientStore((state) => state.latestGameState?.recentHappenings);
+  if (!recentHappenings || recentHappenings.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="hud-happenings" data-testid="happenings-feed">
+      {recentHappenings.map((recentHappening) => (
+        <li key={recentHappening.happeningNumber}>{recentHappening.description}</li>
+      ))}
+    </ul>
+  );
 }

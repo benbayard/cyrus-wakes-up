@@ -69,9 +69,9 @@ export const apartmentOuterBounds = {
   maximumCorner: { x: 12, z: 9 },
 } as const;
 
-/** Where each role appears when the round starts: parent in the living room, Cyrus in his crib. */
+/** Where each role appears when the round starts: parent in the living room, Cyrus by his crib. */
 export const roleStartingPositions = {
-  parent: { x: 3, z: 2.5 },
+  parent: { x: 3.4, z: 3.2 },
   cyrus: { x: 2, z: 8 },
 } as const satisfies Record<"parent" | "cyrus", FloorPosition>;
 
@@ -81,9 +81,9 @@ export const roleStartingPositions = {
  */
 export const clutterSpawnPoints: readonly { readonly spawnPointIdentifier: string; readonly position: FloorPosition }[] = [
   { spawnPointIdentifier: "livingRoomRugToys", position: { x: 2, z: 3 } },
-  { spawnPointIdentifier: "livingRoomCouchLaundry", position: { x: 1, z: 1 } },
-  { spawnPointIdentifier: "livingRoomCoffeeTableCrayons", position: { x: 4, z: 2 } },
-  { spawnPointIdentifier: "kitchenCounterDishes", position: { x: 9, z: 1 } },
+  { spawnPointIdentifier: "livingRoomCouchLaundry", position: { x: 1.2, z: 1.6 } },
+  { spawnPointIdentifier: "livingRoomCoffeeTableCrayons", position: { x: 3.6, z: 1.6 } },
+  { spawnPointIdentifier: "kitchenCounterDishes", position: { x: 8.6, z: 1.3 } },
   { spawnPointIdentifier: "kitchenFloorDogBowl", position: { x: 10.5, z: 4 } },
   { spawnPointIdentifier: "hallwayShoes", position: { x: 6, z: 5.5 } },
   { spawnPointIdentifier: "nurseryBlocks", position: { x: 4, z: 7.5 } },
@@ -102,3 +102,5 @@ export function clampPositionToApartmentBounds(requestedPosition: FloorPosition,
 export function distanceBetweenFloorPositions(firstPosition: FloorPosition, secondPosition: FloorPosition): number {
   return Math.hypot(firstPosition.x - secondPosition.x, firstPosition.z - secondPosition.z);
 }
+
+export * from "./interactive-objects.ts";

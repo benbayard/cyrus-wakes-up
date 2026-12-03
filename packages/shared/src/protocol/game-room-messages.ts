@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { floorPositionSchema, gameStateSchema, playerNicknameSchema, playerRoleSchema } from "./shared-schemas.ts";
+import {
+  floorPositionSchema,
+  gameStateSchema,
+  interactionActionSchema,
+  playerNicknameSchema,
+  playerRoleSchema,
+} from "./shared-schemas.ts";
 
 /**
  * Messages between a phone and the game room it was matched into.
@@ -18,6 +24,16 @@ export const gameRoomClientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("reportOwnPosition"),
     position: floorPositionSchema,
     headingInRadians: z.number().finite(),
+  }),
+  z.object({
+    /** "I pressed the context button": the room checks it's really available before applying it. */
+    type: z.literal("requestInteraction"),
+    action: interactionActionSchema,
+    targetIdentifier: z.string().nullable(),
+  }),
+  z.object({
+    /** Tapped Rematch on the result card; the next round starts when both players have. */
+    type: z.literal("requestRematch"),
   }),
   z.object({
     type: z.literal("pingServer"),
@@ -43,12 +59,19 @@ export const gameRoomServerMessageSchema = z.discriminatedUnion("type", [
     yourRole: playerRoleSchema,
   }),
   z.object({
+    /** Both players tapped Rematch: a fresh round starts with roles swapped. */
+    type: z.literal("rematchStarting"),
+    yourRole: playerRoleSchema,
+  }),
+  z.object({
     /** Sent ~10 times per second: the referee's view of the round plus both players. */
     type: z.literal("gameRoomSnapshot"),
     gameState: gameStateSchema,
     playersInRoom: z.array(playerInRoomSchema),
     /** True while the round is paused waiting for a dropped phone to come back. */
     isPausedForReconnect: z.boolean(),
+    /** Roles that have tapped Rematch on the result card. */
+    rolesWantingRematch: z.array(playerRoleSchema),
   }),
   z.object({
     /** Relayed movement of the *other* player, between snapshots, for smooth motion. */

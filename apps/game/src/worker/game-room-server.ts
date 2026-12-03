@@ -1,11 +1,13 @@
-import { type FloorPosition, roleStartingPositions } from "@cyrus/shared/apartment";
+import type { FloorPosition } from "@cyrus/shared/apartment";
 import {
   advanceGameClock,
+  applyInteraction,
+  applyReportedPosition,
   createInitialGameState,
-  decideAcceptedPositionFromReport,
   forfeitRound,
   type GameState,
   gameTuning,
+  getOpposingRole,
   isRoundInProgress,
   type PlayerRole,
   startRound,
@@ -41,11 +43,11 @@ export interface MatchedPlayerRegistration {
 }
 
 interface PlayerSeat {
-  readonly role: PlayerRole;
+  /** Changes on rematch, when the players swap roles. */
+  role: PlayerRole;
   readonly nickname: string;
   readonly reconnectToken: string;
   connectionIdentifier: string | null;
-  acceptedPosition: FloorPosition;
   headingInRadians: number;
   lastPositionReportAtMilliseconds: number;
   disconnectedSinceMilliseconds: number | null;
@@ -63,6 +65,7 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
   private gameState: GameState = createInitialGameState({ randomSeed: Date.now() });
   private clockIntervalHandle: ReturnType<typeof setInterval> | null = null;
   private lastClockTickAtMilliseconds = 0;
+  private rolesWantingRematch = new Set<PlayerRole>();
 
   override async onStart(): Promise<void> {
     const storedRegistrations = await this.ctx.storage.get<MatchedPlayerRegistration[]>(matchedPlayersStorageKey);
@@ -129,31 +132,56 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
           return;
         }
         const nowInMilliseconds = Date.now();
-        const positionDecision = decideAcceptedPositionFromReport({
+        const positionResult = applyReportedPosition(this.gameState, {
           role: seat.role,
-          gameState: this.gameState,
-          previouslyAcceptedPosition: seat.acceptedPosition,
           reportedPosition: message.position,
           millisecondsSincePreviousReport: nowInMilliseconds - seat.lastPositionReportAtMilliseconds,
         });
-        seat.acceptedPosition = positionDecision.acceptedPosition;
+        this.gameState = positionResult.gameState;
         seat.headingInRadians = message.headingInRadians;
         seat.lastPositionReportAtMilliseconds = nowInMilliseconds;
-        if (!positionDecision.wasAcceptedAsReported) {
-          sendGameRoomMessageToConnection(connection, {
-            type: "ownPositionCorrected",
-            position: positionDecision.acceptedPosition,
-          });
+        const acceptedPosition = this.gameState.playerPositions[seat.role];
+        if (!positionResult.wasAcceptedAsReported) {
+          sendGameRoomMessageToConnection(connection, { type: "ownPositionCorrected", position: acceptedPosition });
         }
         this.broadcastGameRoomMessage(
-          {
-            type: "playerMoved",
-            role: seat.role,
-            position: seat.acceptedPosition,
-            headingInRadians: seat.headingInRadians,
-          },
+          { type: "playerMoved", role: seat.role, position: acceptedPosition, headingInRadians: seat.headingInRadians },
           [connection.id],
         );
+        return;
+      }
+
+      case "requestInteraction": {
+        const seat = this.getSeatForConnection(connection);
+        if (!seat) {
+          return;
+        }
+        const positionsBeforeInteraction = this.gameState.playerPositions;
+        const interactionResult = applyInteraction(this.gameState, seat.role, {
+          action: message.action,
+          targetIdentifier: message.targetIdentifier,
+        });
+        if (!interactionResult.wasApplied) {
+          // Usually a near-miss (walked out of reach as they tapped); the next snapshot sorts out the button.
+          return;
+        }
+        this.gameState = interactionResult.gameState;
+        this.correctPlayersMovedByTheRules(positionsBeforeInteraction);
+        this.broadcastSnapshot();
+        return;
+      }
+
+      case "requestRematch": {
+        const seat = this.getSeatForConnection(connection);
+        if (!seat || this.gameState.phase !== "finished") {
+          return;
+        }
+        this.rolesWantingRematch.add(seat.role);
+        if (this.rolesWantingRematch.size === 2) {
+          this.startRematchWithRolesSwapped();
+        } else {
+          this.broadcastSnapshot();
+        }
         return;
       }
 
@@ -188,7 +216,6 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         nickname: registration.nickname,
         reconnectToken: registration.reconnectToken,
         connectionIdentifier: null,
-        acceptedPosition: roleStartingPositions[registration.role],
         headingInRadians: 0,
         lastPositionReportAtMilliseconds: Date.now(),
         disconnectedSinceMilliseconds: null,
@@ -221,7 +248,9 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         this.gameState = forfeitRound(this.gameState, disconnectedSeat.role);
       }
     } else {
+      const positionsBeforeTick = this.gameState.playerPositions;
       this.gameState = advanceGameClock(this.gameState, millisecondsSinceLastTick);
+      this.correctPlayersMovedByTheRules(positionsBeforeTick);
     }
 
     this.broadcastSnapshot();
@@ -232,12 +261,51 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
     }
   }
 
+  /**
+   * The rules sometimes move a player themselves (Cyrus tumbling off the couch, being put
+   * down, climbing up). Each phone simulates its own movement, so tell it to snap there.
+   */
+  private correctPlayersMovedByTheRules(positionsBefore: Readonly<Record<PlayerRole, FloorPosition>>): void {
+    for (const seat of this.seatsByRole.values()) {
+      const positionNow = this.gameState.playerPositions[seat.role];
+      const positionBefore = positionsBefore[seat.role];
+      const connection = seat.connectionIdentifier ? this.getConnection(seat.connectionIdentifier) : undefined;
+      if (connection && (positionNow.x !== positionBefore.x || positionNow.z !== positionBefore.z)) {
+        sendGameRoomMessageToConnection(connection, { type: "ownPositionCorrected", position: positionNow });
+      }
+    }
+  }
+
+  /** Both players tapped Rematch: swap roles, reset the apartment and start a new tidy-up rush. */
+  private startRematchWithRolesSwapped(): void {
+    const seatsBeforeSwap = [...this.seatsByRole.values()];
+    this.seatsByRole = new Map();
+    for (const seat of seatsBeforeSwap) {
+      seat.role = getOpposingRole(seat.role);
+      this.seatsByRole.set(seat.role, seat);
+    }
+    this.rolesWantingRematch.clear();
+    this.gameState = startRound(createInitialGameState({ randomSeed: Date.now() }));
+    for (const seat of this.seatsByRole.values()) {
+      const connection = seat.connectionIdentifier
+        ? this.getConnection<ConnectionSeatState>(seat.connectionIdentifier)
+        : undefined;
+      if (connection) {
+        connection.setState({ role: seat.role });
+        sendGameRoomMessageToConnection(connection, { type: "rematchStarting", yourRole: seat.role });
+      }
+    }
+    this.lastClockTickAtMilliseconds = Date.now();
+    this.clockIntervalHandle ??= setInterval(() => this.advanceOneClockTick(), gameTuning.serverTickIntervalInMilliseconds);
+    this.broadcastSnapshot();
+  }
+
   private broadcastSnapshot(): void {
     const playersInRoom: PlayerInRoom[] = [...this.seatsByRole.values()].map((seat) => ({
       role: seat.role,
       nickname: seat.nickname,
       isConnected: seat.connectionIdentifier !== null,
-      position: seat.acceptedPosition,
+      position: this.gameState.playerPositions[seat.role],
       headingInRadians: seat.headingInRadians,
     }));
     this.broadcastGameRoomMessage({
@@ -247,6 +315,7 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
       isPausedForReconnect:
         isRoundInProgress(this.gameState) &&
         [...this.seatsByRole.values()].some((seat) => seat.disconnectedSinceMilliseconds !== null),
+      rolesWantingRematch: [...this.rolesWantingRematch],
     });
   }
 

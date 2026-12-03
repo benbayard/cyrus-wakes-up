@@ -20,7 +20,7 @@ export function App() {
     case "inGame":
       return (
         <InGameScreen
-          key={screen.gameRoomIdentifier}
+          key={`${screen.gameRoomIdentifier}:${screen.myRole}`}
           gameRoomIdentifier={screen.gameRoomIdentifier}
           reconnectToken={screen.reconnectToken}
           myRole={screen.myRole}

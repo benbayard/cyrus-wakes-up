@@ -296,3 +296,123 @@ body,
   font-size: 0.7rem;
   opacity: 0.5;
 }
+
+.context-button {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  min-width: 150px;
+  max-width: 42vw;
+  min-height: 76px;
+  padding: 12px 18px;
+  border-radius: 40px;
+  border: none;
+  background: var(--sunny-orange);
+  color: var(--night-purple);
+  font-size: 1.05rem;
+  font-weight: 800;
+  pointer-events: auto;
+  box-shadow: 0 6px 0 rgb(0 0 0 / 0.3);
+}
+
+.context-button:active {
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 rgb(0 0 0 / 0.3);
+}
+
+.context-button-idle {
+  background: rgb(255 255 255 / 0.18);
+  color: var(--warm-cream);
+  font-weight: 500;
+  font-size: 0.85rem;
+  box-shadow: none;
+}
+
+.context-button-emergency {
+  background: var(--boo-boo-red);
+  color: white;
+  animation: emergency-pulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes emergency-pulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+.hud-alerts {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.hud-alert {
+  background: rgb(0 0 0 / 0.6);
+  padding: 6px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.hud-alert-urgent {
+  background: var(--boo-boo-red);
+  color: white;
+}
+
+.hud-meter-track {
+  width: 160px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.25);
+  overflow: hidden;
+}
+
+.hud-meter-fill {
+  height: 100%;
+  background: var(--parent-blue);
+}
+
+.hud-meter-fill-wobble {
+  background: linear-gradient(90deg, #f5c542, var(--boo-boo-red));
+}
+
+.hud-happenings {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  top: 96px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  max-width: 34vw;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hud-happenings li {
+  background: rgb(0 0 0 / 0.35);
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+
+.hud-happenings li:last-child {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.hud-result-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}

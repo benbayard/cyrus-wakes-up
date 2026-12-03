@@ -1,6 +1,8 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
-import type { GameState } from "@cyrus/shared/game-rules";
+import type { AvailableInteraction, GameState } from "@cyrus/shared/game-rules";
+import { getInteractionsAvailableToThisPhone } from "./hud/ContextButton.tsx";
 import { movementInput } from "./input/movement-input.ts";
+import { sendInteractionRequest } from "./network/game-room-connection.ts";
 import { type ClientScreen, liveMovementState, useGameClientStore } from "./state/game-client-store.ts";
 
 /**
@@ -15,6 +17,10 @@ export interface CyrusTestDriver {
   getGameState(): GameState | null;
   getLocalPlayerPosition(): FloorPosition;
   getRemotePlayerPosition(): FloorPosition | null;
+  /** What the context button could do right now, best first (what a player would see). */
+  getAvailableInteractions(): AvailableInteraction[];
+  /** Press the context button for its current best interaction. Returns that interaction, or null if none. */
+  pressContextButton(): AvailableInteraction | null;
   /** Hold the virtual stick at (x, y) in -1…1 until `releaseStick` is called. */
   holdStick(stickX: number, stickY: number): void;
   releaseStick(): void;
@@ -45,6 +51,14 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
     getGameState: () => useGameClientStore.getState().latestGameState,
     getLocalPlayerPosition: () => liveMovementState.localPlayerPosition,
     getRemotePlayerPosition: () => liveMovementState.remotePlayerPositionSamples.at(-1)?.position ?? null,
+    getAvailableInteractions: () => getMyAvailableInteractions(),
+    pressContextButton: () => {
+      const bestInteraction = getMyAvailableInteractions()[0] ?? null;
+      if (bestInteraction) {
+        sendInteractionRequest({ action: bestInteraction.action, targetIdentifier: bestInteraction.targetIdentifier });
+      }
+      return bestInteraction;
+    },
     holdStick: (stickX, stickY) => {
       movementInput.testDriverVector = { x: stickX, y: stickY };
     },
@@ -52,4 +66,9 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
       movementInput.testDriverVector = null;
     },
   };
+}
+
+function getMyAvailableInteractions(): AvailableInteraction[] {
+  const screen = useGameClientStore.getState().screen;
+  return screen.screenName === "inGame" ? getInteractionsAvailableToThisPhone(screen.myRole) : [];
 }

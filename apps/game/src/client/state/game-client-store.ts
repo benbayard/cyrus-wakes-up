@@ -30,13 +30,19 @@ export interface GameClientState {
   readonly latestGameState: GameState | null;
   readonly latestPlayersInRoom: readonly PlayerInRoom[];
   readonly isPausedForReconnect: boolean;
+  readonly rolesWantingRematch: readonly PlayerRole[];
   readonly roundTripLatencyInMilliseconds: number | null;
   readonly visibleErrorMessage: string | null;
 
   showScreen(screen: ClientScreen): void;
   setNickname(nickname: string): void;
   setRolePreference(rolePreference: RolePreference): void;
-  receiveSnapshot(gameState: GameState, playersInRoom: readonly PlayerInRoom[], isPausedForReconnect: boolean): void;
+  receiveSnapshot(
+    gameState: GameState,
+    playersInRoom: readonly PlayerInRoom[],
+    isPausedForReconnect: boolean,
+    rolesWantingRematch: readonly PlayerRole[],
+  ): void;
   setRoundTripLatency(roundTripLatencyInMilliseconds: number): void;
   showError(errorMessage: string | null): void;
   returnToHome(): void;
@@ -60,6 +66,7 @@ export const useGameClientStore = create<GameClientState>()((setState) => ({
   latestGameState: null,
   latestPlayersInRoom: [],
   isPausedForReconnect: false,
+  rolesWantingRematch: [],
   roundTripLatencyInMilliseconds: null,
   visibleErrorMessage: null,
 
@@ -73,8 +80,8 @@ export const useGameClientStore = create<GameClientState>()((setState) => ({
     setState({ nickname });
   },
   setRolePreference: (rolePreference) => setState({ rolePreference }),
-  receiveSnapshot: (latestGameState, latestPlayersInRoom, isPausedForReconnect) =>
-    setState({ latestGameState, latestPlayersInRoom, isPausedForReconnect }),
+  receiveSnapshot: (latestGameState, latestPlayersInRoom, isPausedForReconnect, rolesWantingRematch) =>
+    setState({ latestGameState, latestPlayersInRoom, isPausedForReconnect, rolesWantingRematch }),
   setRoundTripLatency: (roundTripLatencyInMilliseconds) => setState({ roundTripLatencyInMilliseconds }),
   showError: (visibleErrorMessage) => setState({ visibleErrorMessage }),
   returnToHome: () =>

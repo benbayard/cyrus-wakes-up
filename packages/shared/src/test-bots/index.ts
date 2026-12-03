@@ -1,9 +1,12 @@
 import {
   advanceGameClock,
+  applyInteraction,
+  applyReportedPosition,
   changeParentMorale,
   createInitialGameState,
   forfeitRound,
   type GameState,
+  getAvailableInteractions,
   type PlayerRole,
   putClutterItemAway,
   recordBooBoo,
@@ -25,7 +28,11 @@ export type ScriptedRoundEvent =
   | { readonly kind: "booBoo" }
   | { readonly kind: "changeParentMorale"; readonly moraleChange: number }
   | { readonly kind: "putClutterItemAway"; readonly clutterItemIdentifier: string }
-  | { readonly kind: "playerForfeits"; readonly forfeitingRole: PlayerRole };
+  | { readonly kind: "playerForfeits"; readonly forfeitingRole: PlayerRole }
+  /** Takes a step in some direction (as a phone would report it), for chaos testing. */
+  | { readonly kind: "playerSteps"; readonly role: PlayerRole; readonly stepAlongX: number; readonly stepAlongZ: number }
+  /** Presses the context button for one of whatever's available right now (picked by `choiceFraction`). */
+  | { readonly kind: "playerPressesContextButton"; readonly role: PlayerRole; readonly choiceFraction: number };
 
 export interface TimedScriptedRoundEvent {
   readonly happensAtMillisecondsSinceRoundStart: number;
@@ -42,6 +49,19 @@ export function applyScriptedRoundEvent(gameState: GameState, scriptedEvent: Scr
       return putClutterItemAway(gameState, scriptedEvent.clutterItemIdentifier);
     case "playerForfeits":
       return forfeitRound(gameState, scriptedEvent.forfeitingRole);
+    case "playerSteps": {
+      const currentPosition = gameState.playerPositions[scriptedEvent.role];
+      return applyReportedPosition(gameState, {
+        role: scriptedEvent.role,
+        reportedPosition: { x: currentPosition.x + scriptedEvent.stepAlongX, z: currentPosition.z + scriptedEvent.stepAlongZ },
+        millisecondsSincePreviousReport: 500,
+      }).gameState;
+    }
+    case "playerPressesContextButton": {
+      const availableInteractions = getAvailableInteractions(gameState, scriptedEvent.role);
+      const chosenInteraction = availableInteractions[Math.floor(scriptedEvent.choiceFraction * availableInteractions.length)];
+      return chosenInteraction ? applyInteraction(gameState, scriptedEvent.role, chosenInteraction).gameState : gameState;
+    }
   }
 }
 
@@ -106,19 +126,34 @@ export function generateChaosBotEvents(options: {
   return Array.from({ length: options.numberOfEvents }, (): TimedScriptedRoundEvent => {
     const happensAtMillisecondsSinceRoundStart = Math.floor(nextRandomNumber() * options.latestEventTimeInMilliseconds);
     const eventKindRoll = nextRandomNumber();
-    if (eventKindRoll < 0.15) {
+    const randomRole: PlayerRole = nextRandomNumber() < 0.5 ? "parent" : "cyrus";
+    if (eventKindRoll < 0.05) {
       return { happensAtMillisecondsSinceRoundStart, event: { kind: "booBoo" } };
     }
-    if (eventKindRoll < 0.97) {
+    if (eventKindRoll < 0.15) {
       // Morale swings between -30 and +30, like a mix of cries, finished tasks and coffee.
       return {
         happensAtMillisecondsSinceRoundStart,
         event: { kind: "changeParentMorale", moraleChange: Math.round((nextRandomNumber() - 0.5) * 60) },
       };
     }
-    return {
-      happensAtMillisecondsSinceRoundStart,
-      event: { kind: "playerForfeits", forfeitingRole: nextRandomNumber() < 0.5 ? "parent" : "cyrus" },
-    };
+    if (eventKindRoll < 0.6) {
+      return {
+        happensAtMillisecondsSinceRoundStart,
+        event: {
+          kind: "playerSteps",
+          role: randomRole,
+          stepAlongX: (nextRandomNumber() - 0.5) * 2,
+          stepAlongZ: (nextRandomNumber() - 0.5) * 2,
+        },
+      };
+    }
+    if (eventKindRoll < 0.99) {
+      return {
+        happensAtMillisecondsSinceRoundStart,
+        event: { kind: "playerPressesContextButton", role: randomRole, choiceFraction: nextRandomNumber() },
+      };
+    }
+    return { happensAtMillisecondsSinceRoundStart, event: { kind: "playerForfeits", forfeitingRole: randomRole } };
   });
 }

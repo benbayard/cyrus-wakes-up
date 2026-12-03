@@ -1,5 +1,5 @@
 import { roleStartingPositions } from "@cyrus/shared/apartment";
-import type { PlayerRole } from "@cyrus/shared/game-rules";
+import type { InteractionRequest, PlayerRole } from "@cyrus/shared/game-rules";
 import { gameTuning } from "@cyrus/shared/game-rules";
 import {
   encodeOutgoingMessage,
@@ -55,7 +55,7 @@ export function connectToGameRoom(options: {
       console.warn("Ignoring a game room message we don't understand", parseResult.problemDescription);
       return;
     }
-    handleGameRoomServerMessage(parseResult.message, opponentRole);
+    handleGameRoomServerMessage(parseResult.message, options.myRole, opponentRole);
   });
 
   // Report our own position ~15 times per second, but only when it actually changed.
@@ -105,15 +105,45 @@ function sendToGameRoom(socket: PartySocket, message: GameRoomClientMessage): vo
   socket.send(encodeOutgoingMessage(message));
 }
 
-function handleGameRoomServerMessage(message: GameRoomServerMessage, opponentRole: PlayerRole): void {
+/** The context button was pressed. The room double-checks it's allowed before anything happens. */
+export function sendInteractionRequest(interactionRequest: InteractionRequest): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, {
+      type: "requestInteraction",
+      action: interactionRequest.action,
+      targetIdentifier: interactionRequest.targetIdentifier,
+    });
+  }
+}
+
+export function sendRematchRequest(): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, { type: "requestRematch" });
+  }
+}
+
+function handleGameRoomServerMessage(message: GameRoomServerMessage, myRole: PlayerRole, opponentRole: PlayerRole): void {
   const store = useGameClientStore.getState();
   switch (message.type) {
     case "joinedGameRoom":
       store.showError(null);
       return;
 
+    case "rematchStarting": {
+      // Same room, new roles: re-showing the game screen with the new role reconnects cleanly.
+      const currentScreen = store.screen;
+      if (currentScreen.screenName === "inGame") {
+        store.showScreen({ ...currentScreen, myRole: message.yourRole });
+      }
+      return;
+    }
+
     case "gameRoomSnapshot": {
-      store.receiveSnapshot(message.gameState, message.playersInRoom, message.isPausedForReconnect);
+      store.receiveSnapshot(message.gameState, message.playersInRoom, message.isPausedForReconnect, message.rolesWantingRematch);
+      // While Cyrus is being carried, his phone doesn't steer: he goes wherever the parent goes.
+      if (myRole === "cyrus" && message.gameState.cyrusStatus.isBeingCarried) {
+        liveMovementState.localPlayerPosition = message.gameState.playerPositions.cyrus;
+      }
       // Snapshots also carry the opponent's position; use it if no fresher playerMoved arrived.
       const opponentInSnapshot = message.playersInRoom.find((playerInRoom) => playerInRoom.role === opponentRole);
       const newestRemoteSample = liveMovementState.remotePlayerPositionSamples.at(-1);

@@ -43,6 +43,7 @@ describe("message parsing", () => {
       gameState: createInitialGameState({ randomSeed: 9 }),
       playersInRoom: [],
       isPausedForReconnect: false,
+      rolesWantingRematch: [],
     };
     const parseResult = parseIncomingMessage(gameRoomServerMessageSchema, encodeOutgoingMessage(snapshotMessage));
     expect(parseResult).toEqual({ wasParsedSuccessfully: true, message: snapshotMessage });

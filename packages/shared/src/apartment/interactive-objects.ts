@@ -1,0 +1,327 @@
+import type { FloorPosition } from "./index.ts";
+
+/**
+ * Every piece of furniture and every object the players can interact with, as data.
+ *
+ * Each object is one of a few kinds (see "The apartment" in the game plan doc), and the
+ * kind decides what can be done with it. Adding a new object is usually just a new entry
+ * here: the rules, the server and the 3D client all read this list.
+ *
+ * Footprints are axis-aligned rectangles on the floor (centre + size in metres).
+ */
+
+export interface FloorFootprint {
+  readonly centre: FloorPosition;
+  readonly widthAlongX: number;
+  readonly depthAlongZ: number;
+}
+
+interface InteractiveObjectBase {
+  readonly objectIdentifier: string;
+  readonly displayName: string;
+  /** Greybox colour until real models exist. */
+  readonly greyboxColor: string;
+}
+
+/** Drawers, cabinets, lids. Opening one may reveal something Cyrus can put in his mouth. */
+export interface OpenableObjectDefinition extends InteractiveObjectBase {
+  readonly objectKind: "openable";
+  readonly footprint: FloorFootprint;
+  readonly heightInMetres: number;
+  /** A mouthable object hidden inside, reachable only while this is open. */
+  readonly revealsMouthableObjectIdentifier: string | null;
+}
+
+/** Things sitting on a surface that Cyrus can pull down. Breakable ones shatter; others just make a mess. */
+export interface TippableObjectDefinition extends InteractiveObjectBase {
+  readonly objectKind: "tippable";
+  readonly position: FloorPosition;
+  readonly restingHeightInMetres: number;
+  readonly breaksWhenItFalls: boolean;
+}
+
+/** Small things Cyrus can put in his mouth, which starts the Uh-oh timer. */
+export interface MouthableObjectDefinition extends InteractiveObjectBase {
+  readonly objectKind: "mouthable";
+  readonly position: FloorPosition;
+  /** Hidden inside an openable until it's opened (e.g. the sponge under the sink). */
+  readonly hiddenInsideObjectIdentifier: string | null;
+}
+
+/** Low furniture Cyrus can climb onto. Standing on it fills his wobble meter. */
+export interface ClimbableObjectDefinition extends InteractiveObjectBase {
+  readonly objectKind: "climbable";
+  readonly footprint: FloorFootprint;
+  readonly heightInMetres: number;
+}
+
+/** Furniture that's just in the way: you can't walk through it, but it does nothing (yet). */
+export interface SolidFurnitureDefinition extends InteractiveObjectBase {
+  readonly objectKind: "solidFurniture";
+  readonly footprint: FloorFootprint;
+  readonly heightInMetres: number;
+}
+
+export type InteractiveObjectDefinition =
+  | OpenableObjectDefinition
+  | TippableObjectDefinition
+  | MouthableObjectDefinition
+  | ClimbableObjectDefinition
+  | SolidFurnitureDefinition;
+
+export type InteractiveObjectKind = InteractiveObjectDefinition["objectKind"];
+
+/** Helper so each entry below is checked against its own kind's shape. */
+function defineObjects<const ObjectList extends readonly InteractiveObjectDefinition[]>(objectList: ObjectList): ObjectList {
+  return objectList;
+}
+
+const interactiveObjectDefinitionsWithExactValues = defineObjects([
+  // ── Living room (x 0–6, z 0–5) ──────────────────────────────────────────────
+  {
+    objectKind: "climbable",
+    objectIdentifier: "livingRoomCouch",
+    displayName: "couch",
+    greyboxColor: "#7a8fb8",
+    footprint: { centre: { x: 1.6, z: 0.65 }, widthAlongX: 2.4, depthAlongZ: 0.9 },
+    heightInMetres: 0.45,
+  },
+  {
+    objectKind: "climbable",
+    objectIdentifier: "livingRoomOttoman",
+    displayName: "ottoman",
+    greyboxColor: "#a3709a",
+    footprint: { centre: { x: 4.4, z: 3.9 }, widthAlongX: 0.7, depthAlongZ: 0.7 },
+    heightInMetres: 0.4,
+  },
+  {
+    objectKind: "solidFurniture",
+    objectIdentifier: "livingRoomCoffeeTable",
+    displayName: "coffee table",
+    greyboxColor: "#9b7653",
+    footprint: { centre: { x: 2.2, z: 2.3 }, widthAlongX: 1.3, depthAlongZ: 0.7 },
+    heightInMetres: 0.42,
+  },
+  {
+    objectKind: "tippable",
+    objectIdentifier: "livingRoomLaptop",
+    displayName: "laptop",
+    greyboxColor: "#3a3f4a",
+    position: { x: 2.5, z: 2.3 },
+    restingHeightInMetres: 0.42,
+    breaksWhenItFalls: true,
+  },
+  {
+    objectKind: "solidFurniture",
+    objectIdentifier: "livingRoomBookshelf",
+    displayName: "bookshelf",
+    greyboxColor: "#8a6a4a",
+    footprint: { centre: { x: 5.5, z: 0.3 }, widthAlongX: 0.9, depthAlongZ: 0.4 },
+    heightInMetres: 1.1,
+  },
+  {
+    objectKind: "tippable",
+    objectIdentifier: "livingRoomVase",
+    displayName: "vase",
+    greyboxColor: "#4aa3a0",
+    position: { x: 5.5, z: 0.3 },
+    restingHeightInMetres: 0.55,
+    breaksWhenItFalls: true,
+  },
+  {
+    objectKind: "mouthable",
+    objectIdentifier: "livingRoomCrayon",
+    displayName: "crayon",
+    greyboxColor: "#d63a3a",
+    position: { x: 3.4, z: 4.3 },
+    hiddenInsideObjectIdentifier: null,
+  },
+
+  // ── Kitchen (x 6–12, z 0–5) ─────────────────────────────────────────────────
+  {
+    objectKind: "solidFurniture",
+    objectIdentifier: "kitchenCounter",
+    displayName: "counter",
+    greyboxColor: "#d8d2c4",
+    footprint: { centre: { x: 9.25, z: 0.35 }, widthAlongX: 5.3, depthAlongZ: 0.7 },
+    heightInMetres: 0.9,
+  },
+  {
+    objectKind: "openable",
+    objectIdentifier: "kitchenUtensilDrawer",
+    displayName: "utensil drawer",
+    greyboxColor: "#b9ad97",
+    footprint: { centre: { x: 7.6, z: 0.75 }, widthAlongX: 0.6, depthAlongZ: 0.1 },
+    heightInMetres: 0.75,
+    revealsMouthableObjectIdentifier: null,
+  },
+  {
+    objectKind: "openable",
+    objectIdentifier: "kitchenSinkCabinet",
+    displayName: "cabinet under the sink",
+    greyboxColor: "#b9ad97",
+    footprint: { centre: { x: 9.4, z: 0.75 }, widthAlongX: 0.8, depthAlongZ: 0.1 },
+    heightInMetres: 0.55,
+    revealsMouthableObjectIdentifier: "kitchenDishSponge",
+  },
+  {
+    objectKind: "mouthable",
+    objectIdentifier: "kitchenDishSponge",
+    displayName: "dish sponge",
+    greyboxColor: "#e8d84a",
+    position: { x: 9.4, z: 1.05 },
+    hiddenInsideObjectIdentifier: "kitchenSinkCabinet",
+  },
+  {
+    objectKind: "tippable",
+    objectIdentifier: "kitchenCerealBox",
+    displayName: "cereal box",
+    greyboxColor: "#e0a030",
+    position: { x: 10.8, z: 0.35 },
+    restingHeightInMetres: 0.9,
+    breaksWhenItFalls: false,
+  },
+  {
+    objectKind: "mouthable",
+    objectIdentifier: "kitchenDogKibble",
+    displayName: "dog kibble",
+    greyboxColor: "#8a5a2a",
+    position: { x: 11.2, z: 4.3 },
+    hiddenInsideObjectIdentifier: null,
+  },
+
+  // ── Hallway (x 0–12, z 5–6) ─────────────────────────────────────────────────
+  {
+    objectKind: "mouthable",
+    objectIdentifier: "hallwaySock",
+    displayName: "sock",
+    greyboxColor: "#f0f0f0",
+    position: { x: 7.5, z: 5.5 },
+    hiddenInsideObjectIdentifier: null,
+  },
+
+  // ── Nursery (x 0–7, z 6–9) ──────────────────────────────────────────────────
+  {
+    objectKind: "solidFurniture",
+    objectIdentifier: "nurseryCrib",
+    displayName: "crib",
+    greyboxColor: "#f2e6c9",
+    footprint: { centre: { x: 0.8, z: 7.9 }, widthAlongX: 1.4, depthAlongZ: 0.8 },
+    heightInMetres: 0.9,
+  },
+  {
+    objectKind: "climbable",
+    objectIdentifier: "nurseryToyBox",
+    displayName: "toy box",
+    greyboxColor: "#5fb36b",
+    footprint: { centre: { x: 5.2, z: 8.5 }, widthAlongX: 0.9, depthAlongZ: 0.5 },
+    heightInMetres: 0.5,
+  },
+  {
+    objectKind: "tippable",
+    objectIdentifier: "nurseryNightLight",
+    displayName: "night light",
+    greyboxColor: "#f5e27a",
+    position: { x: 6.6, z: 6.4 },
+    restingHeightInMetres: 0.6,
+    breaksWhenItFalls: true,
+  },
+
+  // ── Bathroom (x 7–12, z 6–9) ────────────────────────────────────────────────
+  {
+    objectKind: "openable",
+    objectIdentifier: "bathroomToiletLid",
+    displayName: "toilet lid",
+    greyboxColor: "#f7f7f7",
+    footprint: { centre: { x: 9.2, z: 8.55 }, widthAlongX: 0.45, depthAlongZ: 0.6 },
+    heightInMetres: 0.45,
+    revealsMouthableObjectIdentifier: null,
+  },
+  {
+    objectKind: "openable",
+    objectIdentifier: "bathroomVanityCabinet",
+    displayName: "bathroom cabinet",
+    greyboxColor: "#cfd8dc",
+    footprint: { centre: { x: 11.6, z: 7.2 }, widthAlongX: 0.5, depthAlongZ: 0.9 },
+    heightInMetres: 0.8,
+    revealsMouthableObjectIdentifier: "bathroomToothpaste",
+  },
+  {
+    objectKind: "mouthable",
+    objectIdentifier: "bathroomToothpaste",
+    displayName: "toothpaste",
+    greyboxColor: "#4a90d9",
+    position: { x: 11.2, z: 7.2 },
+    hiddenInsideObjectIdentifier: "bathroomVanityCabinet",
+  },
+] as const);
+
+/** Every object identifier, as a union of string literals (handy for tests and typed lookups). */
+export type InteractiveObjectIdentifier = (typeof interactiveObjectDefinitionsWithExactValues)[number]["objectIdentifier"];
+
+/** The same list, typed by kind rather than exact values, which is what game code iterates over. */
+export const interactiveObjectDefinitions: readonly InteractiveObjectDefinition[] = interactiveObjectDefinitionsWithExactValues;
+
+const definitionsByIdentifier = new Map<string, InteractiveObjectDefinition>(
+  interactiveObjectDefinitions.map((objectDefinition) => [objectDefinition.objectIdentifier, objectDefinition]),
+);
+
+export function getInteractiveObjectDefinition(objectIdentifier: string): InteractiveObjectDefinition | undefined {
+  return definitionsByIdentifier.get(objectIdentifier);
+}
+
+export function isPositionInsideFootprint(position: FloorPosition, footprint: FloorFootprint, extraMarginInMetres = 0): boolean {
+  return (
+    Math.abs(position.x - footprint.centre.x) <= footprint.widthAlongX / 2 + extraMarginInMetres &&
+    Math.abs(position.z - footprint.centre.z) <= footprint.depthAlongZ / 2 + extraMarginInMetres
+  );
+}
+
+/** Shortest distance from a point to the edge of a footprint (0 if inside it). */
+export function distanceFromPositionToFootprint(position: FloorPosition, footprint: FloorFootprint): number {
+  const outsideAlongX = Math.max(0, Math.abs(position.x - footprint.centre.x) - footprint.widthAlongX / 2);
+  const outsideAlongZ = Math.max(0, Math.abs(position.z - footprint.centre.z) - footprint.depthAlongZ / 2);
+  return Math.hypot(outsideAlongX, outsideAlongZ);
+}
+
+/** Footprints you can't walk through: solid furniture, counters and climbables (unless you're standing on that one). */
+export function getBlockingFootprints(options: { readonly exceptClimbableIdentifier: string | null }): FloorFootprint[] {
+  return interactiveObjectDefinitions.flatMap((objectDefinition) => {
+    if (objectDefinition.objectKind === "solidFurniture") {
+      return [objectDefinition.footprint];
+    }
+    if (objectDefinition.objectKind === "climbable" && objectDefinition.objectIdentifier !== options.exceptClimbableIdentifier) {
+      return [objectDefinition.footprint];
+    }
+    return [];
+  });
+}
+
+/**
+ * Pushes a round avatar out of any furniture it overlaps, so players slide along the
+ * couch instead of walking through it. Used by the client every frame; the server is
+ * more forgiving (see movement-validation.ts) so network lag never causes rubber-banding.
+ */
+export function pushPositionOutOfFurniture(
+  position: FloorPosition,
+  avatarRadiusInMetres: number,
+  blockingFootprints: readonly FloorFootprint[],
+): FloorPosition {
+  let adjustedPosition = position;
+  for (const footprint of blockingFootprints) {
+    const halfWidthWithRadius = footprint.widthAlongX / 2 + avatarRadiusInMetres;
+    const halfDepthWithRadius = footprint.depthAlongZ / 2 + avatarRadiusInMetres;
+    const offsetAlongX = adjustedPosition.x - footprint.centre.x;
+    const offsetAlongZ = adjustedPosition.z - footprint.centre.z;
+    const overlapAlongX = halfWidthWithRadius - Math.abs(offsetAlongX);
+    const overlapAlongZ = halfDepthWithRadius - Math.abs(offsetAlongZ);
+    if (overlapAlongX > 0 && overlapAlongZ > 0) {
+      // Push out along whichever axis needs the smaller nudge.
+      adjustedPosition =
+        overlapAlongX < overlapAlongZ
+          ? { x: footprint.centre.x + Math.sign(offsetAlongX || 1) * halfWidthWithRadius, z: adjustedPosition.z }
+          : { x: adjustedPosition.x, z: footprint.centre.z + Math.sign(offsetAlongZ || 1) * halfDepthWithRadius };
+    }
+  }
+  return adjustedPosition;
+}
