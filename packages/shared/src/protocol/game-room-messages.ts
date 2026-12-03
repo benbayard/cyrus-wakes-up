@@ -1,0 +1,75 @@
+import { z } from "zod";
+import { floorPositionSchema, gameStateSchema, playerNicknameSchema, playerRoleSchema } from "./shared-schemas.ts";
+
+/**
+ * Messages between a phone and the game room it was matched into.
+ *
+ * Phones send *intents* ("here's where I am", "I want to do X"); the room decides what
+ * actually happens and sends back *events* and snapshots. Movement is the one thing a
+ * phone simulates itself, for responsiveness, and the room sanity-checks it.
+ */
+
+export const gameRoomClientMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("joinGameRoom"),
+    reconnectToken: z.string().min(16),
+  }),
+  z.object({
+    type: z.literal("reportOwnPosition"),
+    position: floorPositionSchema,
+    headingInRadians: z.number().finite(),
+  }),
+  z.object({
+    type: z.literal("pingServer"),
+    clientSentAtMilliseconds: z.number(),
+  }),
+]);
+export type GameRoomClientMessage = z.infer<typeof gameRoomClientMessageSchema>;
+
+export const playerInRoomSchema = z.object({
+  role: playerRoleSchema,
+  nickname: playerNicknameSchema,
+  isConnected: z.boolean(),
+  position: floorPositionSchema,
+  headingInRadians: z.number(),
+});
+export type PlayerInRoom = z.infer<typeof playerInRoomSchema>;
+
+export const gameRoomErrorCodeSchema = z.enum(["invalidMessage", "unknownReconnectToken", "notJoinedYet"]);
+
+export const gameRoomServerMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("joinedGameRoom"),
+    yourRole: playerRoleSchema,
+  }),
+  z.object({
+    /** Sent ~10 times per second: the referee's view of the round plus both players. */
+    type: z.literal("gameRoomSnapshot"),
+    gameState: gameStateSchema,
+    playersInRoom: z.array(playerInRoomSchema),
+    /** True while the round is paused waiting for a dropped phone to come back. */
+    isPausedForReconnect: z.boolean(),
+  }),
+  z.object({
+    /** Relayed movement of the *other* player, between snapshots, for smooth motion. */
+    type: z.literal("playerMoved"),
+    role: playerRoleSchema,
+    position: floorPositionSchema,
+    headingInRadians: z.number(),
+  }),
+  z.object({
+    /** The room rejected or clamped your reported position; snap to this one. */
+    type: z.literal("ownPositionCorrected"),
+    position: floorPositionSchema,
+  }),
+  z.object({
+    type: z.literal("pongFromServer"),
+    clientSentAtMilliseconds: z.number(),
+  }),
+  z.object({
+    type: z.literal("gameRoomError"),
+    errorCode: gameRoomErrorCodeSchema,
+    humanReadableMessage: z.string(),
+  }),
+]);
+export type GameRoomServerMessage = z.infer<typeof gameRoomServerMessageSchema>;

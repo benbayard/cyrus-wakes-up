@@ -1,0 +1,25 @@
+{
+  "name": "cyrus-wakes-up",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @cyrus/game dev",
+    "build": "pnpm --filter @cyrus/game build",
+    "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "pnpm -r test",
+    "e2e": "playwright test --config e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
+  }
+}

@@ -1,0 +1,88 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { gameTuning } from "../game-rules/index.ts";
+import { generateChaosBotEvents, runScriptedRound } from "./index.ts";
+
+/**
+ * Scenario tests: whole rounds played on a fake clock. They read like the game design,
+ * which is the point; when a design rule changes, the matching scenario should change too.
+ */
+const momentCyrusWakesUp = gameTuning.tidyUpRushDurationInMilliseconds;
+
+describe("scripted rounds", () => {
+  it("a calm round ends with Cyrus asleep and the parent winning", () => {
+    const { finalGameState } = runScriptedRound({ randomSeed: 42, scriptedEvents: [] });
+    expect(finalGameState.winningRole).toBe("parent");
+    expect(finalGameState.roundEndReason).toBe("cyrusFellAsleepSafely");
+  });
+
+  it("three boo-boos spread across the round give Cyrus the win before nap time", () => {
+    const { finalGameState, everyGameStateInOrder } = runScriptedRound({
+      randomSeed: 42,
+      scriptedEvents: [
+        {
+          happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 10_000,
+          event: { kind: "changeParentMorale", moraleChange: 30 },
+        },
+        { happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 20_000, event: { kind: "booBoo" } },
+        { happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 60_000, event: { kind: "booBoo" } },
+        { happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 90_000, event: { kind: "booBoo" } },
+      ],
+    });
+    expect(finalGameState.winningRole).toBe("cyrus");
+    expect(finalGameState.roundEndReason).toBe("tooManyBooBoos");
+    // The round stopped right there, not at nap time.
+    expect(everyGameStateInOrder.length).toBeLessThan(2_000);
+  });
+
+  it("a parent who drops connection forfeits to Cyrus", () => {
+    const { finalGameState } = runScriptedRound({
+      randomSeed: 7,
+      scriptedEvents: [
+        {
+          happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 5_000,
+          event: { kind: "playerForfeits", forfeitingRole: "parent" },
+        },
+      ],
+    });
+    expect(finalGameState.winningRole).toBe("cyrus");
+    expect(finalGameState.roundEndReason).toBe("parentForfeitedByDisconnecting");
+  });
+
+  it("the same seed always produces the same messy apartment", () => {
+    const firstRound = runScriptedRound({ randomSeed: 2026, scriptedEvents: [] });
+    const secondRound = runScriptedRound({ randomSeed: 2026, scriptedEvents: [] });
+    expect(firstRound.finalGameState.clutterItems).toEqual(secondRound.finalGameState.clutterItems);
+    expect(firstRound.finalGameState.clutterItems).toHaveLength(gameTuning.startingClutterItemCount);
+  });
+});
+
+describe("chaos bot invariants (property-based)", () => {
+  it("no random round ever breaks the basic rules of the game", () => {
+    fc.assert(
+      fc.property(fc.integer(), fc.integer({ min: 0, max: 80 }), (randomSeed, numberOfEvents) => {
+        const { everyGameStateInOrder, finalGameState } = runScriptedRound({
+          randomSeed,
+          scriptedEvents: generateChaosBotEvents({
+            randomSeed,
+            numberOfEvents,
+            latestEventTimeInMilliseconds: momentCyrusWakesUp + gameTuning.awakeRoundDurationInRealMilliseconds,
+          }),
+          // Coarser ticks keep a few hundred random rounds fast; rules don't depend on tick size.
+          clockTickInMilliseconds: 1_000,
+        });
+
+        for (const gameState of everyGameStateInOrder) {
+          expect(gameState.parentMorale).toBeGreaterThanOrEqual(0);
+          expect(gameState.parentMorale).toBeLessThanOrEqual(gameTuning.maximumParentMorale);
+          expect(gameState.booBooCount).toBeLessThanOrEqual(gameTuning.booBooCountThatEndsTheRound);
+          // A winner exists exactly when the round is over.
+          expect(gameState.winningRole !== null).toBe(gameState.phase === "finished");
+        }
+        // Every round ends by nap time at the latest.
+        expect(finalGameState.phase).toBe("finished");
+      }),
+      { numRuns: 300 },
+    );
+  });
+});

@@ -1,0 +1,298 @@
+/* Placeholder styling for milestone 2: readable on a phone, cheerful, nothing fancy yet. */
+
+:root {
+  --night-purple: #2b2240;
+  --warm-cream: #fff6e8;
+  --sunny-orange: #f29a3a;
+  --parent-blue: #4f7cd6;
+  --boo-boo-red: #e0524a;
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  color: var(--warm-cream);
+  background: var(--night-purple);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  /* Stop the browser from scrolling or zooming when thumbs drag on the game. */
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lobby-screen {
+  height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+
+.game-title {
+  margin: 0;
+  font-size: 2.4rem;
+  color: var(--sunny-orange);
+}
+
+.game-tagline {
+  margin: 0 0 12px;
+  opacity: 0.8;
+}
+
+.field-label {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.text-field {
+  width: min(320px, 90vw);
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: none;
+  font-size: 1.1rem;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.role-choice-row {
+  display: flex;
+  gap: 8px;
+}
+
+.role-choice,
+.secondary-button {
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 2px solid var(--warm-cream);
+  background: transparent;
+  color: var(--warm-cream);
+  font-size: 1rem;
+}
+
+.role-choice-selected {
+  background: var(--warm-cream);
+  color: var(--night-purple);
+}
+
+.big-button {
+  margin-top: 8px;
+  padding: 16px 64px;
+  border-radius: 16px;
+  border: none;
+  background: var(--sunny-orange);
+  color: var(--night-purple);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.party-code-section {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+
+.party-code-join-row {
+  display: flex;
+  gap: 8px;
+}
+
+.party-code-field {
+  width: 110px;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+}
+
+.party-code-display {
+  font-size: 4rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  color: var(--sunny-orange);
+}
+
+.lobby-error,
+.hud-error {
+  color: var(--boo-boo-red);
+  background: rgb(0 0 0 / 0.4);
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+
+.rotate-hint {
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.in-game-screen {
+  position: relative;
+  height: 100%;
+}
+
+.joystick-touch-area {
+  position: absolute;
+  left: 0;
+  top: 15%;
+  bottom: 0;
+  width: 50%;
+  z-index: 2;
+}
+
+.joystick-hint {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  opacity: 0.5;
+  font-size: 0.85rem;
+}
+
+.joystick-base {
+  position: fixed;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.15);
+  border: 2px solid rgb(255 255 255 / 0.35);
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 35px;
+  top: 35px;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.7);
+}
+
+.hud-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.hud-layer button {
+  pointer-events: auto;
+}
+
+.hud-top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  gap: 12px;
+}
+
+.hud-label,
+.hud-small {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+.hud-morale-track {
+  width: 140px;
+  height: 10px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 0.25);
+  overflow: hidden;
+  margin: 3px 0;
+}
+
+.hud-morale-fill {
+  height: 100%;
+  background: var(--parent-blue);
+  transition: width 0.2s;
+}
+
+.hud-role-badge {
+  font-size: 0.85rem;
+  background: rgb(0 0 0 / 0.35);
+  padding: 4px 10px;
+  border-radius: 10px;
+}
+
+.hud-bandaids {
+  display: flex;
+  gap: 4px;
+  font-size: 1.4rem;
+  color: var(--boo-boo-red);
+}
+
+.hud-bandaid-used {
+  opacity: 0.2;
+}
+
+.hud-clock-banner {
+  position: absolute;
+  inset: 30% 0 auto;
+  text-align: center;
+  text-shadow: 0 2px 8px rgb(0 0 0 / 0.8);
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.hud-clock-banner-headline {
+  font-size: 2rem;
+}
+
+.hud-clock-banner-subtitle {
+  font-size: 1.6rem;
+  margin-top: 6px;
+}
+
+.hud-clock {
+  position: absolute;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgb(0 0 0 / 0.45);
+  padding: 6px 14px;
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-centre-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: rgb(0 0 0 / 0.7);
+  padding: 18px 24px;
+  border-radius: 16px;
+  text-align: center;
+  z-index: 4;
+}
+
+.hud-result-card {
+  pointer-events: auto;
+}
+
+.hud-result-title {
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--sunny-orange);
+  margin-bottom: 6px;
+}
+
+.hud-latency {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  font-size: 0.7rem;
+  opacity: 0.5;
+}

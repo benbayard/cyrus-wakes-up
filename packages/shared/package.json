@@ -1,0 +1,23 @@
+{
+  "name": "@cyrus/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./protocol": "./src/protocol/index.ts",
+    "./game-rules": "./src/game-rules/index.ts",
+    "./apartment": "./src/apartment/index.ts",
+    "./random": "./src/random/index.ts",
+    "./test-bots": "./src/test-bots/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0",
+    "vitest": "4.1.12"
+  }
+}

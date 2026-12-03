@@ -1,0 +1,28 @@
+{
+  // One Worker serves the whole game: the built client (static assets) plus the
+  // lobby and game room Durable Objects. See "Architecture" in the game plan doc.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cyrus-wakes-up",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "assets": {
+    // Anything that isn't a real file falls back to index.html (it's a single-page app)...
+    "not_found_handling": "single-page-application",
+    // ...except WebSocket and API routes, which must reach the Worker code first.
+    "run_worker_first": ["/parties/*", "/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LobbyServer", "class_name": "LobbyServer" },
+      { "name": "GameRoomServer", "class_name": "GameRoomServer" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LobbyServer", "GameRoomServer"] }],
+  "previews": {
+    // Pull-request previews get their own isolated Durable Objects automatically;
+    // this only marks the environment so the client can turn on the test driver.
+    "vars": { "DEPLOYMENT_ENVIRONMENT": "preview" }
+  },
+  "vars": { "DEPLOYMENT_ENVIRONMENT": "production" }
+}

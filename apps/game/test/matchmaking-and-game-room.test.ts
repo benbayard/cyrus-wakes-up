@@ -1,0 +1,132 @@
+import { exports } from "cloudflare:workers";
+import { roleStartingPositions } from "@cyrus/shared/apartment";
+import { afterEach, describe, expect, it } from "vitest";
+import { connectFakePhoneToGameRoom, connectFakePhoneToLobby } from "./test-websocket-client.ts";
+
+/**
+ * Server tests: the real Worker, lobby and game room Durable Objects, with fake phones
+ * talking to them over real WebSockets.
+ */
+
+const fakePhonesToCloseAfterTest: { close(): void }[] = [];
+function rememberToClose<FakePhone extends { close(): void }>(fakePhone: FakePhone): FakePhone {
+  fakePhonesToCloseAfterTest.push(fakePhone);
+  return fakePhone;
+}
+afterEach(async () => {
+  for (const fakePhone of fakePhonesToCloseAfterTest.splice(0)) {
+    fakePhone.close();
+  }
+  // Give the lobby a moment to process the closes so the queue is empty for the next test.
+  await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+});
+
+/** Plays the lobby part for two fake phones and returns their match details. */
+async function matchTwoFakePhones() {
+  const parentPhone = rememberToClose(await connectFakePhoneToLobby());
+  const cyrusPhone = rememberToClose(await connectFakePhoneToLobby());
+  parentPhone.send({ type: "joinMatchmakingQueue", nickname: "Dad", rolePreference: "parent" });
+  await parentPhone.waitForMessage("queuedForMatch");
+  cyrusPhone.send({ type: "joinMatchmakingQueue", nickname: "Auntie", rolePreference: "either" });
+  return {
+    parentMatch: await parentPhone.waitForMessage("matchFound"),
+    cyrusMatch: await cyrusPhone.waitForMessage("matchFound"),
+  };
+}
+
+describe("health check", () => {
+  it("reports the Worker is alive", async () => {
+    const healthResponse = await exports.default.fetch("https://cyrus.test/api/health");
+    expect(healthResponse.status).toBe(200);
+    expect(await healthResponse.json()).toMatchObject({ status: "ok" });
+  });
+});
+
+describe("matchmaking", () => {
+  it("pairs a parent with a player who'll be either, in the same room with opposite roles", async () => {
+    const { parentMatch, cyrusMatch } = await matchTwoFakePhones();
+    expect(parentMatch.assignedRole).toBe("parent");
+    expect(cyrusMatch.assignedRole).toBe("cyrus");
+    expect(parentMatch.gameRoomIdentifier).toBe(cyrusMatch.gameRoomIdentifier);
+    expect(parentMatch.opponentNickname).toBe("Auntie");
+    expect(parentMatch.reconnectToken).not.toBe(cyrusMatch.reconnectToken);
+  });
+
+  it("does not pair two players who both insist on being the parent", async () => {
+    const firstPhone = rememberToClose(await connectFakePhoneToLobby());
+    const secondPhone = rememberToClose(await connectFakePhoneToLobby());
+    firstPhone.send({ type: "joinMatchmakingQueue", nickname: "Mom", rolePreference: "parent" });
+    await firstPhone.waitForMessage("queuedForMatch");
+    secondPhone.send({ type: "joinMatchmakingQueue", nickname: "Dad", rolePreference: "parent" });
+    const secondPhoneQueueStatus = await secondPhone.waitForMessage("queuedForMatch");
+    expect(secondPhoneQueueStatus.playersWaitingCount).toBe(2);
+  });
+
+  it("pairs friends through a party code", async () => {
+    const hostPhone = rememberToClose(await connectFakePhoneToLobby());
+    const friendPhone = rememberToClose(await connectFakePhoneToLobby());
+    hostPhone.send({ type: "createPrivateGame", nickname: "Grandpa", rolePreference: "cyrus" });
+    const { privateGameCode } = await hostPhone.waitForMessage("privateGameCreated");
+    expect(privateGameCode).toMatch(/^[A-HJ-NP-Z]{4}$/);
+
+    friendPhone.send({ type: "joinPrivateGame", nickname: "Cousin", privateGameCode: privateGameCode.toLowerCase() });
+    expect((await hostPhone.waitForMessage("matchFound")).assignedRole).toBe("cyrus");
+    expect((await friendPhone.waitForMessage("matchFound")).assignedRole).toBe("parent");
+  });
+
+  it("explains a wrong party code instead of failing silently", async () => {
+    const friendPhone = rememberToClose(await connectFakePhoneToLobby());
+    friendPhone.send({ type: "joinPrivateGame", nickname: "Cousin", privateGameCode: "ZZZZ" });
+    expect((await friendPhone.waitForMessage("lobbyError")).errorCode).toBe("privateGameNotFound");
+  });
+
+  it("rejects malformed messages with a clear error", async () => {
+    const confusedPhone = rememberToClose(await connectFakePhoneToLobby());
+    (confusedPhone as unknown as { send(message: unknown): void }).send({ type: "launchRocket" });
+    expect((await confusedPhone.waitForMessage("lobbyError")).errorCode).toBe("invalidMessage");
+  });
+});
+
+describe("game room", () => {
+  it("starts the tidy-up rush once both matched phones join", async () => {
+    const { parentMatch, cyrusMatch } = await matchTwoFakePhones();
+    const parentRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(parentMatch.gameRoomIdentifier));
+    const cyrusRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(cyrusMatch.gameRoomIdentifier));
+
+    parentRoomPhone.send({ type: "joinGameRoom", reconnectToken: parentMatch.reconnectToken });
+    expect((await parentRoomPhone.waitForMessage("joinedGameRoom")).yourRole).toBe("parent");
+    cyrusRoomPhone.send({ type: "joinGameRoom", reconnectToken: cyrusMatch.reconnectToken });
+    expect((await cyrusRoomPhone.waitForMessage("joinedGameRoom")).yourRole).toBe("cyrus");
+
+    const tidyUpSnapshot = await cyrusRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.phase === "tidyUpRush",
+    );
+    expect(tidyUpSnapshot.playersInRoom.map((player) => player.role).sort()).toEqual(["cyrus", "parent"]);
+    expect(tidyUpSnapshot.gameState.clutterItems.length).toBeGreaterThan(0);
+  });
+
+  it("relays the parent's movement to Cyrus but keeps sleeping Cyrus in his crib", async () => {
+    const { parentMatch, cyrusMatch } = await matchTwoFakePhones();
+    const parentRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(parentMatch.gameRoomIdentifier));
+    const cyrusRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(cyrusMatch.gameRoomIdentifier));
+    parentRoomPhone.send({ type: "joinGameRoom", reconnectToken: parentMatch.reconnectToken });
+    cyrusRoomPhone.send({ type: "joinGameRoom", reconnectToken: cyrusMatch.reconnectToken });
+    await cyrusRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.gameState.phase === "tidyUpRush");
+
+    const parentStep = { x: roleStartingPositions.parent.x + 0.1, z: roleStartingPositions.parent.z };
+    parentRoomPhone.send({ type: "reportOwnPosition", position: parentStep, headingInRadians: 0 });
+    const relayedMovement = await cyrusRoomPhone.waitForMessage("playerMoved");
+    expect(relayedMovement).toMatchObject({ role: "parent", position: parentStep });
+
+    cyrusRoomPhone.send({ type: "reportOwnPosition", position: { x: 2.3, z: 8 }, headingInRadians: 0 });
+    const correction = await cyrusRoomPhone.waitForMessage("ownPositionCorrected");
+    expect(correction.position).toEqual(roleStartingPositions.cyrus);
+  });
+
+  it("turns away a phone with an unknown token", async () => {
+    const strangerPhone = rememberToClose(await connectFakePhoneToGameRoom("no-such-room"));
+    strangerPhone.send({ type: "joinGameRoom", reconnectToken: "not-a-real-token-at-all" });
+    expect((await strangerPhone.waitForMessage("gameRoomError")).errorCode).toBe("unknownReconnectToken");
+  });
+});
