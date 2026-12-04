@@ -1,6 +1,16 @@
+import type { ParentHeldActivity, ParentQuickAction } from "@cyrus/shared/hud-view";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { type Group, SphereGeometry, TorusGeometry } from "three";
+import {
+  blendTowards,
+  type CharacterActionState,
+  getParentHeldActivityPose,
+  getParentQuickActionPose,
+  getQuickActionProgress,
+  getQuickActionStrength,
+  type ParentActionPose,
+} from "./action-poses.ts";
 import { advanceStridePhase, type CharacterMotion, clampToUnitRange, easeTowards } from "./character-motion.ts";
 import { toyPalette } from "./model-palette-and-definitions.ts";
 import { getCachedGeometry, getToyMaterial, ToyBall, ToyBlock, ToyCapsule, ToyCylinder } from "./toy-primitives.tsx";
@@ -57,12 +67,15 @@ export function ParentModel({
   isCarryingCyrus = false,
   isFrazzled = false,
   motion,
+  actions,
 }: {
   /** Arms forward to hold something (Cyrus or a loose item). */
   readonly isCarryingCyrus?: boolean;
   readonly isFrazzled?: boolean;
   /** How fast the parent is moving; without it they stand still. */
   readonly motion?: CharacterMotion;
+  /** What they're doing with their hands (chopping, soothing, picking something up…). */
+  readonly actions?: CharacterActionState;
 }) {
   const wholeBodyRef = useRef<Group>(null);
   const upperBodyRef = useRef<Group>(null);
@@ -76,7 +89,15 @@ export function ParentModel({
   // Each copy breathes at its own phase so two parents (gallery, replays) don't move in lockstep.
   const animationPhaseOffset = useMemo(() => Math.random() * 10, []);
   // Blended amounts (0…1) and the stride clock, kept between frames.
-  const blendState = useRef({ walkAmount: 0, frazzledAmount: 0, carryAmount: 0, stridePhaseInRadians: 0 });
+  const blendState = useRef({
+    walkAmount: 0,
+    frazzledAmount: 0,
+    carryAmount: 0,
+    stridePhaseInRadians: 0,
+    heldActivityAmount: 0,
+    // Kept after the hold ends, so the pose can ease out instead of snapping back.
+    lastHeldActivity: null as ParentHeldActivity | null,
+  });
 
   useFrame((frameState, secondsSinceLastFrame) => {
     const secondsElapsed = Math.min(secondsSinceLastFrame, 0.1);
@@ -104,36 +125,61 @@ export function ParentModel({
     const strideWave = Math.sin(blend.stridePhaseInRadians);
     const strideAmplitude = walkAmount * (1 - carryAmount * 0.35 - frazzledAmount * 0.3);
 
+    // ── Actions: a held loop (chopping, soothing…) and/or a quick move (crouch and pick up…) ──
+    const nowInSeconds = performance.now() / 1000;
+    const heldActivity = (actions?.heldActivity ?? null) as ParentHeldActivity | null;
+    if (heldActivity) {
+      blend.lastHeldActivity = heldActivity;
+    }
+    blend.heldActivityAmount = easeTowards(blend.heldActivityAmount, heldActivity ? 1 : 0, 9, secondsElapsed);
+    const heldPose = blend.lastHeldActivity ? getParentHeldActivityPose(blend.lastHeldActivity, animationTimeInSeconds) : null;
+    const heldStrength = heldPose ? blend.heldActivityAmount : 0;
+    const quickAction = actions?.quickAction ?? null;
+    const quickStrength = getQuickActionStrength(quickAction, nowInSeconds);
+    const quickPose =
+      quickAction && quickStrength > 0
+        ? getParentQuickActionPose(quickAction.action as ParentQuickAction, getQuickActionProgress(quickAction, nowInSeconds))
+        : null;
+    /** Mixes a pose value in: the held loop first, then the quick move on top of that. */
+    const withActions = (baseValue: number, pick: (pose: ParentActionPose) => number): number => {
+      const withHeld = heldPose ? blendTowards(baseValue, pick(heldPose), heldStrength) : baseValue;
+      return quickPose ? blendTowards(withHeld, pick(quickPose), quickStrength) : withHeld;
+    };
+    const crouch = withActions(0, (pose) => pose.crouch);
+    const upperBodyLean = withActions(0, (pose) => pose.upperBodyLean);
+
     // Legs: the left leg swings forward as the right swings back. Positive x-rotation moves a foot forward (-z).
+    // Crouching: thighs swing forward and knees fold back, lowering the hips (the feet stay put).
     const hipSwingInRadians = strideWave * fullStrideHipSwingInRadians * strideAmplitude;
     if (leftHipRef.current && rightHipRef.current) {
-      leftHipRef.current.rotation.x = hipSwingInRadians;
-      rightHipRef.current.rotation.x = -hipSwingInRadians;
+      leftHipRef.current.rotation.x = hipSwingInRadians + crouch * 0.95;
+      rightHipRef.current.rotation.x = -hipSwingInRadians + crouch * 0.95;
     }
     // Knees bend most while a leg swings through (lifting the foot), and stay a little soft while walking.
     const strideSwingDirection = Math.cos(blend.stridePhaseInRadians);
     if (leftKneeRef.current && rightKneeRef.current) {
-      leftKneeRef.current.rotation.x = -(0.12 + Math.max(0, strideSwingDirection) * 0.75) * strideAmplitude;
-      rightKneeRef.current.rotation.x = -(0.12 + Math.max(0, -strideSwingDirection) * 0.75) * strideAmplitude;
+      leftKneeRef.current.rotation.x = -(0.12 + Math.max(0, strideSwingDirection) * 0.75) * strideAmplitude - crouch * 1.7;
+      rightKneeRef.current.rotation.x = -(0.12 + Math.max(0, -strideSwingDirection) * 0.75) * strideAmplitude - crouch * 1.7;
     }
 
     // The whole body bobs up twice per cycle (once per step) and leans into the walk.
     if (wholeBodyRef.current) {
-      wholeBodyRef.current.position.y = -(1 - Math.abs(strideSwingDirection)) * 0.035 * strideAmplitude;
+      wholeBodyRef.current.position.y = -(1 - Math.abs(strideSwingDirection)) * 0.035 * strideAmplitude - crouch * 0.25;
       wholeBodyRef.current.rotation.x = -0.07 * walkAmount + carryAmount * 0.04 * walkAmount;
       wholeBodyRef.current.rotation.y = strideWave * 0.06 * strideAmplitude;
+      wholeBodyRef.current.rotation.z = withActions(0, (pose) => pose.sideSway);
     }
 
     const breathingWave = Math.sin(animationTimeInSeconds * (2.1 + frazzledAmount * 1.2));
     if (upperBodyRef.current) {
       upperBodyRef.current.position.y = breathingWave * 0.007 - frazzledAmount * 0.03;
-      // Frazzled: shoulders round forward.
-      upperBodyRef.current.rotation.x = -frazzledAmount * 0.12;
+      // Frazzled: shoulders round forward. Working: bending over the counter.
+      upperBodyRef.current.rotation.x = -frazzledAmount * 0.12 - upperBodyLean;
     }
     if (headRef.current) {
-      headRef.current.rotation.z = Math.sin(animationTimeInSeconds * 0.8) * 0.05;
-      // Frazzled: the head hangs; walking: a little nod with each step.
-      headRef.current.rotation.x = -frazzledAmount * 0.35 + Math.abs(strideWave) * 0.04 * strideAmplitude;
+      headRef.current.rotation.z = Math.sin(animationTimeInSeconds * 0.8) * 0.05 + withActions(0, (pose) => pose.headTilt);
+      // Frazzled: the head hangs; walking: a little nod with each step. Bending over: look up a bit at the work.
+      headRef.current.rotation.x = -frazzledAmount * 0.35 + Math.abs(strideWave) * 0.04 * strideAmplitude + upperBodyLean * 0.4;
     }
 
     // Arms: a gentle idle sway, a swing opposite the legs when walking, locked forward when carrying.
@@ -141,13 +187,21 @@ export function ParentModel({
     const walkingArmSwingInRadians = -strideWave * fullStrideArmSwingInRadians * walkAmount * (1 - frazzledAmount * 0.6);
     const looseArmTiltInRadians = idleArmSwayInRadians + walkingArmSwingInRadians;
     const carryingArmTiltInRadians = carryingArmForwardTiltInRadians + strideWave * 0.05 * walkAmount;
+    const baseLeftArmForward = looseArmTiltInRadians * (1 - carryAmount) + carryingArmTiltInRadians * carryAmount;
+    const baseRightArmForward = -looseArmTiltInRadians * (1 - carryAmount) + carryingArmTiltInRadians * carryAmount;
+    const baseArmOut = 0.1 * (1 - carryAmount) - 0.2 * carryAmount;
+    // Hands full of baby: actions only move the body, the arms keep holding him.
+    const armActionShare = 1 - carryAmount;
+    const armWithActions = (baseValue: number, pick: (pose: ParentActionPose) => number) =>
+      blendTowards(baseValue, withActions(baseValue, pick), armActionShare);
     if (leftArmPivotRef.current) {
-      leftArmPivotRef.current.rotation.x = looseArmTiltInRadians * (1 - carryAmount) + carryingArmTiltInRadians * carryAmount;
-      leftArmPivotRef.current.rotation.z = -0.1 * (1 - carryAmount) + 0.2 * carryAmount;
+      leftArmPivotRef.current.rotation.x = armWithActions(baseLeftArmForward, (pose) => pose.leftArmForward);
+      // The left arm's "out" is negative z (it's on the -x side).
+      leftArmPivotRef.current.rotation.z = -armWithActions(baseArmOut, (pose) => pose.leftArmOut);
     }
     if (rightArmPivotRef.current) {
-      rightArmPivotRef.current.rotation.x = -looseArmTiltInRadians * (1 - carryAmount) + carryingArmTiltInRadians * carryAmount;
-      rightArmPivotRef.current.rotation.z = 0.1 * (1 - carryAmount) - 0.2 * carryAmount;
+      rightArmPivotRef.current.rotation.x = armWithActions(baseRightArmForward, (pose) => pose.rightArmForward);
+      rightArmPivotRef.current.rotation.z = armWithActions(baseArmOut, (pose) => pose.rightArmOut);
     }
   });
 

@@ -1,8 +1,10 @@
 import { type InteractiveObjectDefinition, interactiveObjectDefinitions, looseItemDefinitions } from "@cyrus/shared/apartment";
+import type { CyrusHeldActivity, CyrusQuickAction, ParentHeldActivity, ParentQuickAction } from "@cyrus/shared/hud-view";
 import { Canvas, createPortal, useFrame } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { Box3, Color, type Group, PerspectiveCamera, Scene, Sphere, Vector3 } from "three";
 import { ApartmentShellModel } from "./ApartmentShellModel.tsx";
+import { createCharacterActionState } from "./action-poses.ts";
 import { BirthdayDecorationsModel } from "./BirthdayDecorationsModel.tsx";
 import { DogBowlModel } from "./ClutterModels.tsx";
 import { CyrusModel } from "./CyrusModel.tsx";
@@ -82,6 +84,64 @@ function describeInteractiveObjectEntry(objectDefinition: InteractiveObjectDefin
 }
 
 /** Built from the shared lists, so new objects and clutter spawn points show up here automatically. */
+const parentHeldActivitiesForGallery: readonly ParentHeldActivity[] = [
+  "chopping",
+  "rinsing",
+  "loading",
+  "stirring",
+  "warming",
+  "tying",
+  "talking",
+  "grabbing",
+  "soothing",
+  "changing",
+];
+const parentQuickActionsForGallery: readonly ParentQuickAction[] = [
+  "crouchAndPickUp",
+  "liftCyrus",
+  "putAway",
+  "snatch",
+  "drop",
+  "push",
+  "usePowerUp",
+];
+const cyrusHeldActivitiesForGallery: readonly CyrusHeldActivity[] = ["chewing", "grabbing", "struggling"];
+const cyrusQuickActionsForGallery: readonly CyrusQuickAction[] = ["reach", "pullOpen", "yankDown", "fling", "climbUp"];
+
+/** Quick moves in the gallery replay this often, so they can be watched. */
+const galleryQuickActionRepeatInSeconds = 1.2;
+
+/** A character doing one action on a loop, for reviewing action poses in the gallery. */
+function GalleryCharacterAction({
+  playerRole,
+  heldActivity,
+  quickAction,
+}: {
+  readonly playerRole: "parent" | "cyrus";
+  readonly heldActivity: string | null;
+  readonly quickAction: string | null;
+}) {
+  const characterActions = useMemo(() => createCharacterActionState(), []);
+  characterActions.heldActivity = heldActivity;
+  useFrame(() => {
+    const nowInSeconds = performance.now() / 1000;
+    if (
+      quickAction &&
+      (characterActions.quickAction?.action !== quickAction ||
+        nowInSeconds - characterActions.quickAction.startedAtSeconds > galleryQuickActionRepeatInSeconds)
+    ) {
+      characterActions.quickAction = { action: quickAction, startedAtSeconds: nowInSeconds, facePosition: null };
+    } else if (!quickAction) {
+      characterActions.quickAction = null;
+    }
+  });
+  return playerRole === "parent" ? (
+    <ParentModel motion={galleryStandingStill} actions={characterActions} />
+  ) : (
+    <CyrusModel motion={galleryStandingStill} actions={characterActions} />
+  );
+}
+
 /** Fixed speeds so the gallery can show walking and crawling in place (at the in-game speeds). */
 const galleryStandingStill = createCharacterMotion(0);
 const galleryWalkingMotion = createCharacterMotion(2.4);
@@ -117,6 +177,30 @@ const galleryEntries: readonly GalleryEntry[] = [
         mood={{ isCrying: stateIndex === 1, hasDirtyDiaper: stateIndex === 2, isRoaring: stateIndex === 3 }}
         motion={stateIndex === 4 ? galleryCrawlingMotion : stateIndex === 5 ? gallerySprintingMotion : galleryStandingStill}
         isBeingCarried={stateIndex === 6}
+      />
+    ),
+  },
+  {
+    entryName: "Parent actions",
+    groupName: "Characters",
+    stateLabels: [...parentHeldActivitiesForGallery, ...parentQuickActionsForGallery],
+    renderModel: (stateIndex) => (
+      <GalleryCharacterAction
+        playerRole="parent"
+        heldActivity={parentHeldActivitiesForGallery[stateIndex] ?? null}
+        quickAction={parentQuickActionsForGallery[stateIndex - parentHeldActivitiesForGallery.length] ?? null}
+      />
+    ),
+  },
+  {
+    entryName: "Cyrus actions",
+    groupName: "Characters",
+    stateLabels: [...cyrusHeldActivitiesForGallery, ...cyrusQuickActionsForGallery],
+    renderModel: (stateIndex) => (
+      <GalleryCharacterAction
+        playerRole="cyrus"
+        heldActivity={cyrusHeldActivitiesForGallery[stateIndex] ?? null}
+        quickAction={cyrusQuickActionsForGallery[stateIndex - cyrusHeldActivitiesForGallery.length] ?? null}
       />
     ),
   },

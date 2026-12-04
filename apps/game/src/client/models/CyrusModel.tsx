@@ -1,6 +1,16 @@
+import type { CyrusHeldActivity, CyrusQuickAction } from "@cyrus/shared/hud-view";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { type Group, TorusGeometry } from "three";
+import {
+  blendTowards,
+  type CharacterActionState,
+  type CyrusActionPose,
+  getCyrusHeldActivityPose,
+  getCyrusQuickActionPose,
+  getQuickActionProgress,
+  getQuickActionStrength,
+} from "./action-poses.ts";
 import { buildBlockLetterPieces } from "./block-letters.ts";
 import { advanceStridePhase, type CharacterMotion, clampToUnitRange, easeTowards } from "./character-motion.ts";
 import { toyPalette } from "./model-palette-and-definitions.ts";
@@ -92,12 +102,15 @@ export function CyrusModel({
   mood = calmMood,
   motion,
   isBeingCarried = false,
+  actions,
 }: {
   readonly mood?: CyrusMood;
   /** How fast he's moving; without it he sits still. */
   readonly motion?: CharacterMotion;
   /** In the parent's arms: no crawling, legs dangle. */
   readonly isBeingCarried?: boolean;
+  /** What he's doing with his hands (reaching, chewing, yanking the vase down…). */
+  readonly actions?: CharacterActionState;
 }) {
   const wholeBabyRef = useRef<Group>(null);
   const torsoPivotRef = useRef<Group>(null);
@@ -110,7 +123,14 @@ export function CyrusModel({
   const leftKneeRef = useRef<Group>(null);
   const rightKneeRef = useRef<Group>(null);
   const animationPhaseOffset = useMemo(() => Math.random() * 10, []);
-  const blendState = useRef({ crawlAmount: 0, carriedAmount: 0, crawlPhaseInRadians: 0 });
+  const blendState = useRef({
+    crawlAmount: 0,
+    carriedAmount: 0,
+    crawlPhaseInRadians: 0,
+    heldActivityAmount: 0,
+    // Kept after the activity ends, so the pose eases out instead of snapping back.
+    lastHeldActivity: null as CyrusHeldActivity | null,
+  });
 
   useFrame((frameState, secondsSinceLastFrame) => {
     const secondsElapsed = Math.min(secondsSinceLastFrame, 0.1);
@@ -136,16 +156,40 @@ export function CyrusModel({
     const crawlWave = Math.sin(blend.crawlPhaseInRadians);
     const torsoTiltInRadians = crawlingTorsoTiltInRadians * crawlAmount;
 
+    // ── Actions: a held loop (chewing, struggling…) and/or a quick move (reach, yank…) on top ──
+    const nowInSeconds = performance.now() / 1000;
+    const heldActivity = (actions?.heldActivity ?? null) as CyrusHeldActivity | null;
+    if (heldActivity) {
+      blend.lastHeldActivity = heldActivity;
+    }
+    blend.heldActivityAmount = easeTowards(blend.heldActivityAmount, heldActivity ? 1 : 0, 9, secondsElapsed);
+    const heldPose = blend.lastHeldActivity ? getCyrusHeldActivityPose(blend.lastHeldActivity, animationTimeInSeconds) : null;
+    const heldStrength = heldPose ? blend.heldActivityAmount : 0;
+    const quickAction = actions?.quickAction ?? null;
+    const quickStrength = getQuickActionStrength(quickAction, nowInSeconds);
+    const quickPose =
+      quickAction && quickStrength > 0
+        ? getCyrusQuickActionPose(quickAction.action as CyrusQuickAction, getQuickActionProgress(quickAction, nowInSeconds))
+        : null;
+    /** Mixes a pose value in: the held loop first, then the quick move on top of that. */
+    const withActions = (baseValue: number, pick: (pose: CyrusActionPose) => number): number => {
+      const withHeld = heldPose ? blendTowards(baseValue, pick(heldPose), heldStrength) : baseValue;
+      return quickPose ? blendTowards(withHeld, pick(quickPose), quickStrength) : withHeld;
+    };
+
     if (wholeBabyRef.current) {
       // Sitting: a small bounce on his bottom, like a baby bopping to music. Crawling: bottom up, a bob per step and a wiggle.
       const sittingBounce = Math.abs(Math.sin(animationTimeInSeconds * 3)) * 0.012 * sitAmount * (1 - carriedAmount);
       const crawlingBob = Math.abs(crawlWave) * 0.014 * crawlAmount;
-      wholeBabyRef.current.position.y = sittingBounce + crawlingBottomLiftInMetres * crawlAmount + crawlingBob;
+      wholeBabyRef.current.position.y =
+        sittingBounce + crawlingBottomLiftInMetres * crawlAmount + crawlingBob + withActions(0, (pose) => pose.hop);
       wholeBabyRef.current.rotation.z =
-        Math.sin(animationTimeInSeconds * 1.6) * 0.06 * sitAmount + crawlWave * 0.08 * crawlAmount;
+        Math.sin(animationTimeInSeconds * 1.6) * 0.06 * sitAmount +
+        crawlWave * 0.08 * crawlAmount +
+        withActions(0, (pose) => pose.shake);
     }
     if (torsoPivotRef.current) {
-      torsoPivotRef.current.rotation.x = -torsoTiltInRadians;
+      torsoPivotRef.current.rotation.x = -torsoTiltInRadians - withActions(0, (pose) => pose.torsoLean);
       // The shoulders roll a little with each hand placed.
       torsoPivotRef.current.rotation.y = crawlWave * 0.1 * crawlAmount;
     }
@@ -155,7 +199,8 @@ export function CyrusModel({
       headRef.current.rotation.x =
         Math.sin(animationTimeInSeconds * 0.9) * 0.05 * sitAmount +
         torsoTiltInRadians * 0.85 +
-        Math.abs(crawlWave) * 0.05 * crawlAmount;
+        Math.abs(crawlWave) * 0.05 * crawlAmount +
+        withActions(0, (pose) => pose.headNod);
     }
 
     // Arms. Sitting: happy (or upset) flapping in front, or shaking up high while roaring.
@@ -168,12 +213,16 @@ export function CyrusModel({
     leftArmPivotRef.current?.scale.set(1, armStretch, 1);
     rightArmPivotRef.current?.scale.set(1, armStretch, 1);
     if (leftArmPivotRef.current) {
-      leftArmPivotRef.current.rotation.x =
-        (sittingArmTiltInRadians + armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians + crawlWave * 0.45) * crawlAmount;
+      leftArmPivotRef.current.rotation.x = withActions(
+        (sittingArmTiltInRadians + armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians + crawlWave * 0.45) * crawlAmount,
+        (pose) => pose.leftArmForward,
+      );
     }
     if (rightArmPivotRef.current) {
-      rightArmPivotRef.current.rotation.x =
-        (sittingArmTiltInRadians - armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians - crawlWave * 0.45) * crawlAmount;
+      rightArmPivotRef.current.rotation.x = withActions(
+        (sittingArmTiltInRadians - armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians - crawlWave * 0.45) * crawlAmount,
+        (pose) => pose.rightArmForward,
+      );
     }
 
     // Legs. Sitting: straight out in front. Crawling: down to the knees, each opposite its hand.

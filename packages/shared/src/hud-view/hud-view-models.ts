@@ -483,11 +483,11 @@ export function describeActionButton(interaction: AvailableInteraction | null, g
   // Strip the rules' "Hold: " prefix: the Hold tag says it instead.
   let label = actionLabels[interaction.action] ?? interaction.buttonLabel.replace(/^Hold: /, "");
   if (interaction.action === "doTaskStep") {
-    const ticketAtThisStation = gameState.taskTickets.find(
-      (ticket) => getNextStepOfTicket(ticket)?.stationIdentifier === interaction.targetIdentifier,
+    const ticketBeingWorkedOn = gameState.taskTickets.find(
+      (ticket) => String(ticket.ticketNumber) === interaction.targetIdentifier,
     );
-    if (ticketAtThisStation) {
-      icon = taskIcons[ticketAtThisStation.taskType];
+    if (ticketBeingWorkedOn) {
+      icon = taskIcons[ticketBeingWorkedOn.taskType];
     }
   }
   if (interaction.action === "escapeContainment") {
@@ -751,10 +751,10 @@ export function describeProgressOverCharacter(gameState: GameState, characterRol
     } else if (heldInteraction.action === "changeDiaper") {
       label = "Changing";
     } else if (heldInteraction.action === "doTaskStep") {
-      const ticketAtThisStation = gameState.taskTickets.find(
-        (ticket) => getNextStepOfTicket(ticket)?.stationIdentifier === heldInteraction.targetIdentifier,
+      const ticketBeingWorkedOn = gameState.taskTickets.find(
+        (ticket) => String(ticket.ticketNumber) === heldInteraction.targetIdentifier,
       );
-      const nextStep = ticketAtThisStation ? getNextStepOfTicket(ticketAtThisStation) : undefined;
+      const nextStep = ticketBeingWorkedOn ? getNextStepOfTicket(ticketBeingWorkedOn) : undefined;
       label = (nextStep && taskActivityLabels[nextStep.activityAnimation]) ?? "Working";
     }
     return {

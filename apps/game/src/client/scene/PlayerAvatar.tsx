@@ -1,7 +1,9 @@
 import type { PlayerRole } from "@cyrus/shared/game-rules";
+import { describeHeldActivity, detectCharacterQuickActions } from "@cyrus/shared/hud-view";
 import { useFrame } from "@react-three/fiber";
-import { forwardRef, type ReactNode, useMemo, useRef } from "react";
+import { forwardRef, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { type Group, Vector3 } from "three";
+import { type CharacterActionState, createCharacterActionState } from "../models/action-poses.ts";
 import { CyrusModel, type CyrusMood } from "../models/CyrusModel.tsx";
 import { type CharacterMotion, createCharacterMotion, easeTowards } from "../models/character-motion.ts";
 import { ParentModel } from "../models/ParentModel.tsx";
@@ -51,6 +53,7 @@ export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(fun
   // Below 20% sanity the parent is "Frazzled" or worse, and walks like it.
   const isParentFrazzled = useGameClientStore((state) => (state.latestGameState?.parentSanity ?? 100) < 20);
   const characterMotion = useMemo(() => createCharacterMotion(), []);
+  const characterActions = useCharacterActions(role);
   const cyrusMood = useMemo<CyrusMood>(
     () => ({ isCrying: isCyrusCrying, hasDirtyDiaper: doesCyrusHaveDirtyDiaper, isRoaring: isCyrusRoaring }),
     [isCyrusCrying, doesCyrusHaveDirtyDiaper, isCyrusRoaring],
@@ -60,38 +63,49 @@ export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(fun
     return (
       <group ref={avatarGroupRef}>
         <TrackGroundSpeed characterMotion={characterMotion} />
-        {/* Arms out for anything carried, baby or laundry. */}
-        <ParentModel
-          isCarryingCyrus={isCyrusBeingCarried || parentCarriedLooseItemIdentifier !== null}
-          isFrazzled={isParentFrazzled}
-          motion={characterMotion}
-        />
-        {parentCarriedLooseItemIdentifier && (
-          <HeldLooseItem
-            looseItemIdentifier={parentCarriedLooseItemIdentifier}
-            localPosition={isCyrusBeingCarried ? heldItemPositions.parentAlsoCarryingCyrus : heldItemPositions.parentHandsFree}
+        {/* With Cyrus in their arms the parent doesn't turn on the spot (he's drawn separately and wouldn't turn with them). */}
+        <TurnTowardsWhatTheyreDoing characterActions={characterActions} isAllowedToTurn={!isCyrusBeingCarried}>
+          {/* Arms out for anything carried, baby or laundry. */}
+          <ParentModel
+            isCarryingCyrus={isCyrusBeingCarried || parentCarriedLooseItemIdentifier !== null}
+            isFrazzled={isParentFrazzled}
+            motion={characterMotion}
+            actions={characterActions}
           />
-        )}
+          {parentCarriedLooseItemIdentifier && (
+            <HeldLooseItem
+              looseItemIdentifier={parentCarriedLooseItemIdentifier}
+              localPosition={isCyrusBeingCarried ? heldItemPositions.parentAlsoCarryingCyrus : heldItemPositions.parentHandsFree}
+            />
+          )}
+        </TurnTowardsWhatTheyreDoing>
       </group>
     );
   }
   return (
     <group ref={avatarGroupRef}>
       <TrackGroundSpeed characterMotion={characterMotion} />
-      <group position={[0, 0, isCyrusBeingCarried ? -carriedCyrusForwardOffsetInMetres : 0]}>
-        <TeeteringWhileWobbling>
-          <HighlightOutline highlightKey="character:cyrus">
-            <CyrusModel mood={cyrusMood} motion={characterMotion} isBeingCarried={isCyrusBeingCarried} />
-          </HighlightOutline>
-          {cyrusHeldLooseItemIdentifier && (
-            <HeldLooseItem
-              looseItemIdentifier={cyrusHeldLooseItemIdentifier}
-              localPosition={isCyrusChewing ? heldItemPositions.cyrusChewing : heldItemPositions.cyrusGrabbing}
-              isBeingChewed={isCyrusChewing}
-            />
-          )}
-        </TeeteringWhileWobbling>
-      </group>
+      <TurnTowardsWhatTheyreDoing characterActions={characterActions} isAllowedToTurn={!isCyrusBeingCarried}>
+        <group position={[0, 0, isCyrusBeingCarried ? -carriedCyrusForwardOffsetInMetres : 0]}>
+          <TeeteringWhileWobbling>
+            <HighlightOutline highlightKey="character:cyrus">
+              <CyrusModel
+                mood={cyrusMood}
+                motion={characterMotion}
+                isBeingCarried={isCyrusBeingCarried}
+                actions={characterActions}
+              />
+            </HighlightOutline>
+            {cyrusHeldLooseItemIdentifier && (
+              <HeldLooseItem
+                looseItemIdentifier={cyrusHeldLooseItemIdentifier}
+                localPosition={isCyrusChewing ? heldItemPositions.cyrusChewing : heldItemPositions.cyrusGrabbing}
+                isBeingChewed={isCyrusChewing}
+              />
+            )}
+          </TeeteringWhileWobbling>
+        </group>
+      </TurnTowardsWhatTheyreDoing>
     </group>
   );
 });
@@ -162,4 +176,99 @@ function TrackGroundSpeed({ characterMotion }: { readonly characterMotion: Chara
   });
 
   return <group ref={probeRef} />;
+}
+
+/** How long a quick move keeps the character turned towards its target. */
+const quickActionFacingDurationInSeconds = 0.7;
+
+/**
+ * Keeps a character's CharacterActionState up to date: the held activity every frame
+ * (chopping while the hold lasts), and a quick move whenever a new snapshot shows one
+ * happened (picked something up, yanked the vase down). Both phones run this for both
+ * characters, so each sees the other's moves too.
+ */
+function useCharacterActions(role: PlayerRole): CharacterActionState {
+  const characterActions = useMemo(() => createCharacterActionState(), []);
+
+  useEffect(
+    () =>
+      useGameClientStore.subscribe((nextState, previousState) => {
+        const previousGameState = previousState.latestGameState;
+        const nextGameState = nextState.latestGameState;
+        if (!previousGameState || !nextGameState || previousGameState === nextGameState) {
+          return;
+        }
+        for (const quickActionCue of detectCharacterQuickActions(previousGameState, nextGameState)) {
+          if (quickActionCue.role === role) {
+            characterActions.quickAction = {
+              action: quickActionCue.action,
+              startedAtSeconds: performance.now() / 1000,
+              facePosition: quickActionCue.facePosition,
+            };
+          }
+        }
+      }),
+    [characterActions, role],
+  );
+
+  useFrame(() => {
+    const latestGameState = useGameClientStore.getState().latestGameState;
+    const heldActivity = latestGameState ? describeHeldActivity(latestGameState, role) : null;
+    characterActions.heldActivity = heldActivity?.activity ?? null;
+    characterActions.heldFacePosition = heldActivity?.facePosition ?? null;
+  });
+
+  return characterActions;
+}
+
+/** Wraps an angle into -π…π, so turning always takes the short way round. */
+function wrapAngle(angleInRadians: number): number {
+  return Math.atan2(Math.sin(angleInRadians), Math.cos(angleInRadians));
+}
+
+/**
+ * Turns the character (on top of the way they're walking) to face what they're doing: the
+ * station they're working at, the crayon they're picking up, the drawer Cyrus is pulling.
+ * Eases back to facing the way they walk when there's nothing to face.
+ */
+function TurnTowardsWhatTheyreDoing({
+  characterActions,
+  isAllowedToTurn,
+  children,
+}: {
+  readonly characterActions: CharacterActionState;
+  readonly isAllowedToTurn: boolean;
+  readonly children: ReactNode;
+}) {
+  const turnGroupRef = useRef<Group>(null);
+  const avatarWorldPosition = useMemo(() => new Vector3(), []);
+
+  useFrame((_frameState, secondsSinceLastFrame) => {
+    const turnGroup = turnGroupRef.current;
+    const avatarGroup = turnGroup?.parent;
+    if (!turnGroup || !avatarGroup) {
+      return;
+    }
+    const nowInSeconds = performance.now() / 1000;
+    const quickAction = characterActions.quickAction;
+    const isQuickActionFacing =
+      quickAction?.facePosition != null && nowInSeconds - quickAction.startedAtSeconds < quickActionFacingDurationInSeconds;
+    const facePosition = isQuickActionFacing ? quickAction.facePosition : characterActions.heldFacePosition;
+
+    let targetTurnInRadians = 0;
+    if (isAllowedToTurn && facePosition) {
+      avatarGroup.getWorldPosition(avatarWorldPosition);
+      const offsetAlongX = facePosition.x - avatarWorldPosition.x;
+      const offsetAlongZ = facePosition.z - avatarWorldPosition.z;
+      if (Math.hypot(offsetAlongX, offsetAlongZ) > 0.05) {
+        // Characters face -z at heading 0 (see GameScene), so this is the heading that faces the target.
+        const headingTowardsTarget = Math.atan2(-offsetAlongX, -offsetAlongZ);
+        targetTurnInRadians = wrapAngle(headingTowardsTarget - avatarGroup.rotation.y);
+      }
+    }
+    const turnStillNeeded = wrapAngle(targetTurnInRadians - turnGroup.rotation.y);
+    turnGroup.rotation.y += turnStillNeeded * (1 - Math.exp(-12 * Math.min(secondsSinceLastFrame, 0.1)));
+  });
+
+  return <group ref={turnGroupRef}>{children}</group>;
 }

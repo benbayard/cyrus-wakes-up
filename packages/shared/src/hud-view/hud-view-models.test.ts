@@ -326,7 +326,8 @@ describe("progress over a character's head", () => {
         ...awakeState.parentStatus,
         heldInteraction: {
           action: "doTaskStep",
-          targetIdentifier: "kitchenCuttingBoard",
+          // Task steps are held by ticket number (that's what the rules send), not by station.
+          targetIdentifier: "1",
           millisecondsHeld: 500,
           millisecondsRequired: 2_000,
         },
