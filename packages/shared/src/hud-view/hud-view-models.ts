@@ -7,6 +7,7 @@ import {
 import {
   type AvailableInteraction,
   type CyrusAbility,
+  findMessOnTheFloor,
   type GameState,
   gameTuning,
   getClockBannerForGameState,
@@ -259,6 +260,30 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
           },
     );
   }
+  if (cyrusStatus.slippingOnMess) {
+    const messName = findMessOnTheFloor(gameState, cyrusStatus.slippingOnMess.messKey)?.displayName ?? "mess";
+    alerts.push(
+      isParent
+        ? {
+            alertKey: "slipping",
+            icon: "alert",
+            title: `Slipping on the ${messName}`,
+            detail: "Grab him or clear the mess",
+            tone: "warning",
+            meterFraction: cyrusStatus.slippingOnMess.slipMeterFraction,
+            testIdentifier: "slip-alert",
+          }
+        : {
+            alertKey: "slipping",
+            icon: "alert",
+            title: "Wheee!",
+            detail: `Sliding in the ${messName}`,
+            tone: "cyrus",
+            meterFraction: cyrusStatus.slippingOnMess.slipMeterFraction,
+            testIdentifier: "slip-alert",
+          },
+    );
+  }
   if (cyrusStatus.isCrying) {
     alerts.push(
       isParent
@@ -437,6 +462,7 @@ const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>>
   grabLooseItem: "crayon",
   carryOffLooseItem: "hands",
   dropLooseItemAsCyrus: "hands",
+  slideInMess: "alert",
   pickUpLooseItem: "hands",
   putLooseItemAway: "broom",
   dropCarriedLooseItem: "hands",
@@ -459,6 +485,7 @@ const actionLabels: Readonly<Partial<Record<AvailableInteraction["action"], stri
   grabLooseItem: "Grab it!",
   carryOffLooseItem: "Take it",
   dropLooseItemAsCyrus: "Drop it",
+  slideInMess: "Slide!",
   dropCarriedLooseItem: "Drop it",
   takeLooseItemFromCyrus: "Take it!",
   pickUpCyrus: "Pick up",
@@ -781,6 +808,18 @@ export function describeProgressOverCharacter(gameState: GameState, characterRol
       isDanger: true,
     };
   }
+  if (gameState.cyrusStatus.slippingOnMess) {
+    const mess = findMessOnTheFloor(gameState, gameState.cyrusStatus.slippingOnMess.messKey);
+    return {
+      label: "Slipping!",
+      fractionAtSnapshot: gameState.cyrusStatus.slippingOnMess.slipMeterFraction,
+      fillsOverTime: true,
+      millisecondsRequired: mess?.isBroken
+        ? gameTuning.brokenMessSlipMeterFillDurationInMilliseconds
+        : gameTuning.slipMeterFillDurationInMilliseconds,
+      isDanger: true,
+    };
+  }
   if (climbingObjectIdentifier !== null) {
     return {
       label: "Wobbling!",
@@ -919,7 +958,7 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
   if (gameState.phase === "cyrusAwake" && !cyrusStatus.isBeingCarried) {
     if (isCyrusTryingToEatSomething(cyrusStatus.itemInCyrusHands)) {
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Take it!", tone: "danger" });
-    } else if (cyrusStatus.climbingObjectIdentifier !== null) {
+    } else if (cyrusStatus.climbingObjectIdentifier !== null || cyrusStatus.slippingOnMess !== null) {
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Rescue!", tone: "danger" });
     }
   }
@@ -1021,6 +1060,12 @@ export function describeInteractionHighlights(
         }
         break;
       }
+      case "slideInMess":
+        // The mess key is already "looseItem:…" or "object:…", the same shape as a highlight key.
+        if (target) {
+          highlightKeys.add(target as HighlightKey);
+        }
+        break;
       case "putLooseItemAway": {
         const homeIdentifier = target ? getLooseItemDefinition(target)?.homeIdentifier : undefined;
         if (homeIdentifier) {

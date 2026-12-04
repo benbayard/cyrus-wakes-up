@@ -91,7 +91,10 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
   ) {
     soundCues.push("mouthedObjectFishedOut");
   }
-  if (previousCyrus.climbingObjectIdentifier === null && nextCyrus.climbingObjectIdentifier !== null) {
+  if (
+    (previousCyrus.climbingObjectIdentifier === null && nextCyrus.climbingObjectIdentifier !== null) ||
+    (previousCyrus.slippingOnMess === null && nextCyrus.slippingOnMess !== null)
+  ) {
     soundCues.push("wobbleStarted");
   }
   if (!previousCyrus.isBeingCarried && nextCyrus.isBeingCarried) {

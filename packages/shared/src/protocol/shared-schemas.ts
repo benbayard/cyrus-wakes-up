@@ -85,6 +85,7 @@ export const gameStateSchema = z.object({
       })
       .nullable(),
     climbingObjectIdentifier: z.string().nullable(),
+    slippingOnMess: z.object({ messKey: z.string(), slipMeterFraction: z.number().min(0).max(1) }).nullable(),
     wobbleMeterFraction: z.number().min(0).max(1),
     isBeingCarried: z.boolean(),
     abilityCooldownMillisecondsRemaining: z.object({
@@ -148,6 +149,7 @@ export const interactionActionSchema = z.enum([
   "grabLooseItem",
   "carryOffLooseItem",
   "dropLooseItemAsCyrus",
+  "slideInMess",
   "closeObject",
   "cleanUpObject",
   "pickUpLooseItem",

@@ -90,7 +90,12 @@ function describePowerUpUse(
     case "fancyCoffee":
       return { isUsableNow: true, hint: "Sanity boost" };
     case "squeakyToy":
-      if (cyrusStatus.containment || cyrusStatus.isBeingCarried || cyrusStatus.climbingObjectIdentifier) {
+      if (
+        cyrusStatus.containment ||
+        cyrusStatus.isBeingCarried ||
+        cyrusStatus.climbingObjectIdentifier ||
+        cyrusStatus.slippingOnMess
+      ) {
         return { isUsableNow: false, hint: "He's busy" };
       }
       return isCyrusInParentsReach(gameState)
@@ -142,6 +147,7 @@ function containCyrus(gameState: GameState, containment: CyrusContainment): Game
       containment,
       isBeingCarried: false,
       climbingObjectIdentifier: null,
+      slippingOnMess: null,
       wobbleMeterFraction: 0,
     },
   };

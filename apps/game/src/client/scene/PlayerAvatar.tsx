@@ -111,7 +111,7 @@ export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(fun
 });
 
 /**
- * While Cyrus stands on furniture he sways from his feet, faster and wider as the wobble
+ * While Cyrus stands on furniture (or slides about in a mess) he sways from his feet, faster and wider as the wobble
  * meter fills, and by the end he's windmilling. Reads the meter straight from the store
  * every frame, so the sway is smooth between the 10-a-second snapshots.
  */
@@ -123,12 +123,14 @@ function TeeteringWhileWobbling({ children }: { readonly children: ReactNode }) 
       return;
     }
     const cyrusStatus = useGameClientStore.getState().latestGameState?.cyrusStatus;
+    // Wobbling up on furniture, or slipping about in a mess on the floor: both sway harder as their meter fills.
     const isWobbling = cyrusStatus?.climbingObjectIdentifier != null && !cyrusStatus.isBeingCarried;
-    if (!isWobbling) {
+    const slippingOnMess = cyrusStatus?.isBeingCarried ? null : (cyrusStatus?.slippingOnMess ?? null);
+    if (!cyrusStatus || (!isWobbling && !slippingOnMess)) {
       teeterGroup.rotation.set(0, 0, 0);
       return;
     }
-    const wobbleMeterFraction = cyrusStatus.wobbleMeterFraction;
+    const wobbleMeterFraction = slippingOnMess ? slippingOnMess.slipMeterFraction : cyrusStatus.wobbleMeterFraction;
     const swayAmplitudeInRadians = 0.08 + wobbleMeterFraction * 0.32;
     const swaySpeed = 5 + wobbleMeterFraction * 9;
     const secondsElapsed = frameState.clock.elapsedTime;

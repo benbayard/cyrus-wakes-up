@@ -252,6 +252,31 @@ describe("the parent carrying things home", () => {
   });
 });
 
+describe("chores beat mess on the button", () => {
+  it("standing at a station with a chore step ready, the button does the chore, not the sock by your feet", () => {
+    const awakeState = createAwakeStateWithPlayersAt({ parent: { x: 8.6, z: 1.15 }, cyrus: farAwayInTheBathroom });
+    const choreState: GameState = {
+      ...awakeState,
+      looseItems: [{ looseItemIdentifier: "hallwaySock", whereabouts: { kind: "onFloor", position: { x: 8.6, z: 1.3 } } }],
+      taskTickets: [
+        {
+          ticketNumber: 1,
+          taskType: "loadDishwasher",
+          completedStepCount: 0,
+          millisecondsRemaining: 20_000,
+          rewardPowerUp: "pacifier",
+        },
+      ],
+    };
+    const contextButtonChoice = getAvailableInteractions(choreState, "parent").find(
+      (availableInteraction) => availableInteraction.inputSlot === "contextButton",
+    );
+    expect(contextButtonChoice?.action).toBe("doTaskStep");
+    // The sock can still be picked up, it just isn't the first choice here.
+    expect(availableActions(choreState, "parent")).toContain("pickUpLooseItem:hallwaySock");
+  });
+});
+
 describe("Cyrus making a mess", () => {
   it("takes one toy out of the toy box at a time, crawls off with it and drops it somewhere else", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheToyBox });
@@ -284,7 +309,7 @@ describe("Cyrus making a mess", () => {
     expect(gameState.cyrusStatus.itemInCyrusHands).toBeNull();
   });
 
-  it("can pick up laundry off the floor to move it somewhere worse, but grabs crayons to eat", () => {
+  it("next to laundry he slides in it, next to a crayon he grabs it: one meaning per mess", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheCrayon });
     gameState = {
       ...gameState,
@@ -293,9 +318,10 @@ describe("Cyrus making a mess", () => {
         { looseItemIdentifier: "livingRoomCouchLaundry", whereabouts: { kind: "onFloor", position: { x: 3.6, z: 4.6 } } },
       ],
     };
-    expect(availableActions(gameState, "cyrus")).toContain("carryOffLooseItem:livingRoomCouchLaundry");
+    expect(availableActions(gameState, "cyrus")).toContain("slideInMess:looseItem:livingRoomCouchLaundry");
     expect(availableActions(gameState, "cyrus")).toContain("grabLooseItem:livingRoomCrayon");
-    expect(availableActions(gameState, "cyrus")).not.toContain("carryOffLooseItem:livingRoomCrayon");
+    expect(availableActions(gameState, "cyrus")).not.toContain("slideInMess:looseItem:livingRoomCrayon");
+    expect(availableActions(gameState, "cyrus").some((action) => action.startsWith("carryOffLooseItem"))).toBe(false);
   });
 
   it("the parent can take a toy off him too, without it counting as an emergency", () => {

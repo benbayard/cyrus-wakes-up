@@ -26,7 +26,7 @@ export type ParentHeldActivity =
   | "soothing"
   | "changing";
 
-export type CyrusHeldActivity = "chewing" | "grabbing" | "struggling";
+export type CyrusHeldActivity = "chewing" | "grabbing" | "struggling" | "slipping";
 
 export interface HeldActivityView<Activity extends string> {
   readonly activity: Activity;
@@ -76,6 +76,9 @@ export function describeCyrusHeldActivity(gameState: GameState): HeldActivityVie
   const { itemInCyrusHands, containment } = gameState.cyrusStatus;
   if (containment) {
     return { activity: "struggling", facePosition: null };
+  }
+  if (gameState.cyrusStatus.slippingOnMess) {
+    return { activity: "slipping", facePosition: null };
   }
   if (itemInCyrusHands?.stage === "chewing") {
     return { activity: "chewing", facePosition: null };

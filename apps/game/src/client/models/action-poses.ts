@@ -237,6 +237,15 @@ export function getCyrusHeldActivityPose(activity: CyrusHeldActivity, timeInSeco
         rightArmForward: 1.35 - Math.sin(t * 7) * 0.1,
         torsoLean: 0.1,
       };
+    case "slipping":
+      // Arms thrown out for balance, sliding about.
+      return {
+        ...neutralCyrusPose,
+        leftArmForward: 1.9 + Math.sin(t * 9) * 0.4,
+        rightArmForward: 1.9 - Math.sin(t * 9 + 1) * 0.4,
+        torsoLean: Math.sin(t * 5) * 0.2,
+        shake: Math.sin(t * 7) * 0.15,
+      };
     case "struggling":
       // Flailing to get out.
       return {

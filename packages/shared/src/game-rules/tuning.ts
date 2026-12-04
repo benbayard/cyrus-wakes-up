@@ -47,6 +47,12 @@ export const gameTuning = {
    */
   cyrusGrabDurationInMilliseconds: 2_000,
   uhOhTimerDurationInMilliseconds: 5_000,
+  /**
+   * Slipping about in mess on the floor (Cyrus starts it with his button) fills the slip
+   * meter in this long; a full meter is a boo-boo. Broken things (shards!) are quicker.
+   */
+  slipMeterFillDurationInMilliseconds: 4_500,
+  brokenMessSlipMeterFillDurationInMilliseconds: 3_000,
   /** Standing on furniture fills the wobble meter in this long; a full meter means he falls (boo-boo). */
   wobbleMeterFillDurationInMilliseconds: 4_000,
 

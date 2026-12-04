@@ -27,6 +27,7 @@ import {
   startGrabbingLooseItem,
   takeLooseItemFromCyrus,
 } from "./loose-item-rules.ts";
+import { listMessesOnTheFloor, startSlidingInMess } from "./mess-hazards.ts";
 import { pressEscapeFromContainment } from "./power-ups.ts";
 import { changeParentSanity, putCyrusDownWherever } from "./round-rules.ts";
 import { completeTaskStep, getNextStepOfTicket, getTaskStepHoldDuration } from "./task-tickets.ts";
@@ -48,6 +49,7 @@ export type InteractionAction =
   | "grabLooseItem"
   | "carryOffLooseItem"
   | "dropLooseItemAsCyrus"
+  | "slideInMess"
   // Parent
   | "closeObject"
   | "cleanUpObject"
@@ -250,7 +252,8 @@ function findParentLooseItemInteractions(gameState: GameState): InteractionCandi
         targetIdentifier: looseItem.looseItemIdentifier,
         buttonLabel: `Pick up the ${getLooseItemDisplayName(looseItem.looseItemIdentifier)}`,
         distanceInMetres,
-        priority: ordinaryPriority,
+        // Just below a chore step: standing at the station you came for, a sock by your feet shouldn't steal the button.
+        priority: ordinaryPriority + 0.5,
       },
     ];
   });
@@ -290,24 +293,28 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
     if (distanceInMetres > reach) {
       continue;
     }
-    const itemName = getLooseItemDisplayName(looseItem.looseItemIdentifier);
-    availableInteractions.push(
-      getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth
-        ? {
-            action: "grabLooseItem",
-            targetIdentifier: looseItem.looseItemIdentifier,
-            buttonLabel: `Grab the ${itemName}`,
-            distanceInMetres,
-            priority: ordinaryPriority,
-          }
-        : {
-            action: "carryOffLooseItem",
-            targetIdentifier: looseItem.looseItemIdentifier,
-            buttonLabel: `Pick up the ${itemName}`,
-            distanceInMetres,
-            priority: ordinaryPriority,
-          },
-    );
+    // Small things go in his mouth; bigger mess on the floor is for sliding about in (see mess-hazards.ts).
+    if (getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth) {
+      availableInteractions.push({
+        action: "grabLooseItem",
+        targetIdentifier: looseItem.looseItemIdentifier,
+        buttonLabel: `Grab the ${getLooseItemDisplayName(looseItem.looseItemIdentifier)}`,
+        distanceInMetres,
+        priority: ordinaryPriority,
+      });
+    }
+  }
+  for (const mess of listMessesOnTheFloor(gameState)) {
+    const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, mess.position);
+    if (distanceInMetres <= reach) {
+      availableInteractions.push({
+        action: "slideInMess",
+        targetIdentifier: mess.messKey,
+        buttonLabel: `Slide in the ${mess.displayName}`,
+        distanceInMetres,
+        priority: ordinaryPriority,
+      });
+    }
   }
 
   for (const homeDefinition of looseItemHomeDefinitions) {
@@ -437,8 +444,8 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
     return availableInteractions;
   }
 
-  if (cyrusStatus.climbingObjectIdentifier !== null) {
-    // A rescue off wobbly furniture is always allowed and doesn't use the pick-up ability.
+  if (cyrusStatus.climbingObjectIdentifier !== null || cyrusStatus.slippingOnMess !== null) {
+    // A rescue off wobbly furniture (or out of a mess he's slipping in) is always allowed and doesn't use the pick-up ability.
     availableInteractions.push({
       action: "rescueCyrusOffFurniture",
       targetIdentifier: null,
@@ -490,6 +497,10 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
               inputSlot: "contextButton",
             },
           ];
+    }
+    // Mid-slide he's too busy flailing to do anything else.
+    if (cyrusStatus.slippingOnMess) {
+      return [];
     }
     availableInteractions = [
       ...findObjectInteractionsInReach(gameState, "cyrus", gameState.playerPositions.cyrus),
@@ -620,6 +631,9 @@ export function applyInteraction(
     case "dropLooseItemAsCyrus":
       return { gameState: dropLooseItemCyrusIsCarrying(gameState), wasApplied: true };
 
+    case "slideInMess":
+      return { gameState: startSlidingInMess(gameState, targetIdentifier), wasApplied: true };
+
     case "climbOnto": {
       const objectDefinition = getInteractiveObjectDefinition(targetIdentifier);
       if (objectDefinition?.objectKind !== "climbable") {
@@ -651,6 +665,7 @@ export function applyInteraction(
             ...stateWithParentHandsFree.cyrusStatus,
             isBeingCarried: true,
             climbingObjectIdentifier: null,
+            slippingOnMess: null,
             wobbleMeterFraction: 0,
             // Lifting him out of the high chair or playpen (or away from the squeaky toy) frees him.
             containment: null,

@@ -12,16 +12,11 @@ export function RoleGoals({ playerRole }: { readonly playerRole: PlayerRole }) {
         title="Chores keep you sane"
         detail="+10 sanity when done, −10 if missed. 0 = you lose."
       />
-      <GoalRow
-        icon="broom"
-        tone="gold"
-        title="Put things away"
-        detail="Carry each mess to its glowing home. Follow the arrows."
-      />
+      <GoalRow icon="broom" tone="gold" title="Mess is dangerous" detail="Cyrus slips on anything left out. Carry it home." />
     </>
   ) : (
     <>
-      <GoalRow icon="bandage" tone="danger" title="Get three boo-boos" detail="Chew crayons and socks, climb the couch." />
+      <GoalRow icon="bandage" tone="danger" title="Get three boo-boos" detail="Chew crayons, climb the couch, slide in mess." />
       <GoalRow icon="tear" tone="parent" title="Wear them down" detail="Cry, fill your diaper, spread toys everywhere." />
       <GoalRow icon="moon" tone="gold" title="Beat the nap" detail="If you're safe at nap time, the parent wins." />
     </>

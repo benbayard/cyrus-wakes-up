@@ -57,6 +57,16 @@ export interface ItemInCyrusHands {
   readonly millisecondsLeftInStage: number;
 }
 
+/**
+ * A mess Cyrus is slipping on. `messKey` names it: "looseItem:<identifier>" for a loose
+ * item on the floor, "object:<identifier>" for something knocked over.
+ */
+export interface SlippingOnMess {
+  readonly messKey: string;
+  /** 0 = just started, 1 = falls (boo-boo). */
+  readonly slipMeterFraction: number;
+}
+
 /** True while Cyrus is grabbing or chewing something: the dangerous stages, with a boo-boo at the end. */
 export function isCyrusTryingToEatSomething(itemInCyrusHands: ItemInCyrusHands | null): boolean {
   return itemInCyrusHands !== null && itemInCyrusHands.stage !== "carrying";
@@ -123,6 +133,11 @@ export interface CyrusStatus {
   readonly itemInCyrusHands: ItemInCyrusHands | null;
   /** The furniture he's standing on, if any; the wobble meter fills while this is set. */
   readonly climbingObjectIdentifier: string | null;
+  /**
+   * Sliding about in a mess on the floor (he chose to, with his button): a slip meter fills
+   * while he's stuck there, and a full meter is a boo-boo. Null when he isn't. See mess-hazards.ts.
+   */
+  readonly slippingOnMess: SlippingOnMess | null;
   /** 0 = steady, 1 = falls off (boo-boo). */
   readonly wobbleMeterFraction: number;
   readonly isBeingCarried: boolean;
@@ -257,6 +272,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     cyrusStatus: {
       itemInCyrusHands: null,
       climbingObjectIdentifier: null,
+      slippingOnMess: null,
       wobbleMeterFraction: 0,
       isBeingCarried: false,
       abilityCooldownMillisecondsRemaining: { cry: 0, soilDiaper: 0, gremlinMode: 0 },

@@ -97,6 +97,10 @@ describe("chaos bot invariants (property-based)", () => {
           expect(gameState.booBooCount).toBeLessThanOrEqual(gameTuning.booBooCountThatEndsTheRound);
           // A winner exists exactly when the round is over.
           expect(gameState.winningRole !== null).toBe(gameState.phase === "finished");
+          // The slip meter stays a fraction, and he's never slipping in a mess that isn't there.
+          if (gameState.cyrusStatus.slippingOnMess) {
+            expect(gameState.cyrusStatus.slippingOnMess.slipMeterFraction).toBeLessThan(1);
+          }
           // The wobble meter stays a fraction.
           expect(gameState.cyrusStatus.wobbleMeterFraction).toBeGreaterThanOrEqual(0);
           expect(gameState.cyrusStatus.wobbleMeterFraction).toBeLessThan(1);

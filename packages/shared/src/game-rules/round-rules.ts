@@ -16,6 +16,7 @@ import {
 } from "./game-state.ts";
 import { advanceHeldInteraction } from "./interactions.ts";
 import { advanceLooseItemTimers } from "./loose-item-rules.ts";
+import { advanceSlipMeter } from "./mess-hazards.ts";
 import { advanceContainment } from "./power-ups.ts";
 import { advanceTaskTickets } from "./task-tickets.ts";
 import { gameTuning, parentSanitySpeedBands } from "./tuning.ts";
@@ -141,6 +142,12 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
 
   // Whatever the parent is holding the button for (soothing, changing a diaper, a task step) fills up.
   updatedState = advanceHeldInteraction(updatedState, elapsedMilliseconds);
+
+  // The slip meter: sliding about in mess on the floor fills it; full means a boo-boo.
+  updatedState = advanceSlipMeter(updatedState, elapsedMilliseconds);
+  if (updatedState.phase === "finished") {
+    return updatedState;
+  }
 
   // The wobble meter: standing on furniture fills it; full means a tumble.
   if (updatedState.cyrusStatus.climbingObjectIdentifier !== null) {
@@ -282,7 +289,10 @@ export function canRoleMoveInCurrentPhase(role: PlayerRole, gameState: GameState
   // He can't crawl while carried or contained (squeaky toy, high chair, playpen), and stands still mid-roar.
   if (
     role === "cyrus" &&
-    (gameState.cyrusStatus.isBeingCarried || gameState.cyrusStatus.containment !== null || isCyrusRoaring(gameState.cyrusStatus))
+    (gameState.cyrusStatus.isBeingCarried ||
+      gameState.cyrusStatus.containment !== null ||
+      gameState.cyrusStatus.slippingOnMess !== null ||
+      isCyrusRoaring(gameState.cyrusStatus))
   ) {
     return false;
   }
