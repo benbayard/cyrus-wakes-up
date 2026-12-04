@@ -16,6 +16,7 @@ import {
   describeAlerts,
   describeCenterBanner,
   describeCyrusAbilityButtons,
+  describeInteractionHighlights,
   describeLatestHappening,
   describeNapClock,
   describeParentArcButtons,
@@ -165,7 +166,23 @@ describe("the action arc", () => {
       inputSlot: "contextButton",
       distanceInMetres: 0.5,
     };
-    expect(describeActionButton(takeItFromCyrus, awakeState)).toMatchObject({ label: "Take it!", state: "emergency" });
+    const chewingState: GameState = {
+      ...awakeState,
+      cyrusStatus: {
+        ...awakeState.cyrusStatus,
+        itemInCyrusHands: { looseItemIdentifier: "livingRoomCrayon", stage: "chewing", millisecondsLeftInStage: 3_000 },
+      },
+    };
+    expect(describeActionButton(takeItFromCyrus, chewingState)).toMatchObject({ label: "Take it!", state: "emergency" });
+    // A toy he's only carrying off is worth taking, but not an emergency.
+    const carryingState: GameState = {
+      ...awakeState,
+      cyrusStatus: {
+        ...awakeState.cyrusStatus,
+        itemInCyrusHands: { looseItemIdentifier: "nurseryBlocks", stage: "carrying", millisecondsLeftInStage: 0 },
+      },
+    };
+    expect(describeActionButton(takeItFromCyrus, carryingState)).toMatchObject({ label: "Take it", state: "ready" });
   });
 
   it("labels soothing as a short hold action", () => {
@@ -433,20 +450,6 @@ describe("wayfinding", () => {
     ]);
   });
 
-  it("with no chores yet, points at the nearest mess on the floor", () => {
-    const tidyUpState: GameState = {
-      ...startRound(createInitialGameState({ randomSeed: 7 })),
-      playerPositions: { parent: { x: 3.4, z: 3.6 }, cyrus: { x: 2, z: 8 } },
-      looseItems: [
-        { looseItemIdentifier: "hallwaySock", whereabouts: { kind: "onFloor", position: { x: 7.5, z: 5.5 } } },
-        { looseItemIdentifier: "livingRoomCrayon", whereabouts: { kind: "onFloor", position: { x: 3.4, z: 4.3 } } },
-      ],
-    };
-    expect(describeWayfindingTargets(tidyUpState, "parent")).toEqual([
-      expect.objectContaining({ targetKey: "mess:livingRoomCrayon", label: "Tidy the crayon" }),
-    ]);
-  });
-
   it("puts Cyrus first when he's grabbing something", () => {
     const awakeState = createAwakeState();
     const grabbingState: GameState = {
@@ -462,5 +465,38 @@ describe("wayfinding", () => {
       label: "Take it!",
       tone: "danger",
     });
+  });
+});
+
+describe("highlight outlines", () => {
+  it("outlines what the buttons would act on: the item to pick up, its home once carried, and Cyrus", () => {
+    const awakeState: GameState = {
+      ...createAwakeState(),
+      looseItems: [{ looseItemIdentifier: "livingRoomCrayon", whereabouts: { kind: "onFloor", position: { x: 3.4, z: 4.3 } } }],
+      playerPositions: { parent: { x: 3.4, z: 4.5 }, cyrus: { x: 3.6, z: 4.6 } },
+    };
+    expect(describeInteractionHighlights(awakeState, getAvailableInteractions(awakeState, "parent")).sort()).toEqual([
+      "character:cyrus",
+      "looseItem:livingRoomCrayon",
+    ]);
+
+    const carryingAtTheToyBox: GameState = {
+      ...awakeState,
+      looseItems: [{ looseItemIdentifier: "livingRoomCrayon", whereabouts: { kind: "carriedByParent" } }],
+      parentStatus: { ...awakeState.parentStatus, carriedLooseItemIdentifier: "livingRoomCrayon" },
+      playerPositions: { parent: { x: 5.2, z: 7.8 }, cyrus: { x: 1, z: 1 } },
+    };
+    expect(describeInteractionHighlights(carryingAtTheToyBox, getAvailableInteractions(carryingAtTheToyBox, "parent"))).toEqual([
+      "object:nurseryToyBox",
+    ]);
+  });
+
+  it("outlines nothing when nothing is in reach", () => {
+    const awakeState: GameState = {
+      ...createAwakeState(),
+      looseItems: [],
+      playerPositions: { parent: { x: 3.4, z: 3.4 }, cyrus: { x: 10, z: 8 } },
+    };
+    expect(describeInteractionHighlights(awakeState, getAvailableInteractions(awakeState, "parent"))).toEqual([]);
   });
 });

@@ -33,7 +33,7 @@ export type LooseItemWhereabouts =
   | { readonly kind: "onFloor"; readonly position: FloorPosition }
   /** In the parent's hands, on the way to its home. The parent carries one thing at a time. */
   | { readonly kind: "carriedByParent" }
-  /** Cyrus has it: he's either grabbing it or chewing it (see CyrusStatus.itemInCyrusHands). */
+  /** Cyrus has it: carrying it off somewhere, grabbing it or chewing it (see CyrusStatus.itemInCyrusHands). */
   | { readonly kind: "inCyrusHands" }
   | { readonly kind: "putAway" }
   /** Swallowed: gone for the rest of the round (and it cost a boo-boo). */
@@ -45,13 +45,21 @@ export interface LooseItemState {
 }
 
 /**
- * Cyrus going for something he shouldn't eat. First he grabs it (a short window), then he
- * chews it while the Uh-oh countdown runs. The parent can take it off him in either stage.
+ * Something in Cyrus's hands. Either he's making a mess ("carrying": a toy taken out of
+ * the toy box, off to be dropped somewhere annoying, no timer), or he's going for something
+ * he shouldn't eat: first he grabs it (a short window), then he chews it while the Uh-oh
+ * countdown runs. The parent can take it off him at any stage.
  */
 export interface ItemInCyrusHands {
   readonly looseItemIdentifier: string;
-  readonly stage: "grabbing" | "chewing";
+  readonly stage: "carrying" | "grabbing" | "chewing";
+  /** Time left in the grabbing or chewing stage (unused while carrying). */
   readonly millisecondsLeftInStage: number;
+}
+
+/** True while Cyrus is grabbing or chewing something: the dangerous stages, with a boo-boo at the end. */
+export function isCyrusTryingToEatSomething(itemInCyrusHands: ItemInCyrusHands | null): boolean {
+  return itemInCyrusHands !== null && itemInCyrusHands.stage !== "carrying";
 }
 
 /** What's going on with each interactive object right now. Furniture with no changing state has no entry. */
@@ -111,10 +119,8 @@ export interface HeldInteraction {
 }
 
 export interface CyrusStatus {
-  /** Something he's grabbing or chewing, if any. A finished chew is a boo-boo. */
+  /** Something he's carrying off, grabbing or chewing, if any. A finished chew is a boo-boo. */
   readonly itemInCyrusHands: ItemInCyrusHands | null;
-  /** Dumping out the toy box (or any other home) has a cooldown, so he can't undo all the tidying at once. */
-  readonly dumpOutCooldownMillisecondsRemaining: number;
   /** The furniture he's standing on, if any; the wobble meter fills while this is set. */
   readonly climbingObjectIdentifier: string | null;
   /** 0 = steady, 1 = falls off (boo-boo). */
@@ -250,7 +256,6 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     objectStates,
     cyrusStatus: {
       itemInCyrusHands: null,
-      dumpOutCooldownMillisecondsRemaining: 0,
       climbingObjectIdentifier: null,
       wobbleMeterFraction: 0,
       isBeingCarried: false,

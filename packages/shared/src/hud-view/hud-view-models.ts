@@ -18,6 +18,7 @@ import {
   getRemainingInGameMinutes,
   getRemainingTidyUpRushSeconds,
   getStationDisplayName,
+  isCyrusTryingToEatSomething,
   type PlayerRole,
   type PowerUpType,
   type RecentHappening,
@@ -203,7 +204,7 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
   const isParent = viewerRole === "parent";
   const alerts: AlertView[] = [];
 
-  if (cyrusStatus.itemInCyrusHands) {
+  if (cyrusStatus.itemInCyrusHands && isCyrusTryingToEatSomething(cyrusStatus.itemInCyrusHands)) {
     const { looseItemIdentifier, stage, millisecondsLeftInStage } = cyrusStatus.itemInCyrusHands;
     const itemName = getLooseItemDisplayName(looseItemIdentifier);
     const isChewing = stage === "chewing";
@@ -434,7 +435,8 @@ const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>>
   cleanUpObject: "broom",
   climbOnto: "climb",
   grabLooseItem: "crayon",
-  dumpOutLooseItemHome: "alert",
+  carryOffLooseItem: "hands",
+  dropLooseItemAsCyrus: "hands",
   pickUpLooseItem: "hands",
   putLooseItemAway: "broom",
   dropCarriedLooseItem: "hands",
@@ -455,7 +457,8 @@ const actionLabels: Readonly<Partial<Record<AvailableInteraction["action"], stri
   pickUpLooseItem: "Pick up",
   putLooseItemAway: "Put away",
   grabLooseItem: "Grab it!",
-  dumpOutLooseItemHome: "Dump it!",
+  carryOffLooseItem: "Take it",
+  dropLooseItemAsCyrus: "Drop it",
   dropCarriedLooseItem: "Drop it",
   takeLooseItemFromCyrus: "Take it!",
   pickUpCyrus: "Pick up",
@@ -492,7 +495,14 @@ export function describeActionButton(interaction: AvailableInteraction | null, g
     icon = containmentKind === "squeakyToy" ? "duck" : containmentKind === "playpen" ? "playpen" : "chair";
     label = containmentKind === "squeakyToy" ? "Squeak!" : "Throw peas";
   }
-  return { icon, label, state: emergencyActions.has(interaction.action) ? "emergency" : "ready", isHoldAction };
+  // Taking a toy he's carrying off isn't an emergency; taking something he's about to eat is.
+  const isEmergency =
+    emergencyActions.has(interaction.action) &&
+    (interaction.action !== "takeLooseItemFromCyrus" || isCyrusTryingToEatSomething(gameState.cyrusStatus.itemInCyrusHands));
+  if (interaction.action === "takeLooseItemFromCyrus" && !isEmergency) {
+    label = "Take it";
+  }
+  return { icon, label, state: isEmergency ? "emergency" : "ready", isHoldAction };
 }
 
 export type AbilityButtonViewState = "ready" | "highlight" | "cooldown" | "disabled" | "empty";
@@ -758,7 +768,7 @@ export function describeProgressOverCharacter(gameState: GameState, characterRol
 
   // Over Cyrus: danger first (chewing, grabbing, wobbling), then escaping a container.
   const { itemInCyrusHands, climbingObjectIdentifier, wobbleMeterFraction } = gameState.cyrusStatus;
-  if (itemInCyrusHands) {
+  if (itemInCyrusHands && isCyrusTryingToEatSomething(itemInCyrusHands)) {
     const stageDurationInMilliseconds =
       itemInCyrusHands.stage === "grabbing"
         ? gameTuning.cyrusGrabDurationInMilliseconds
@@ -865,7 +875,13 @@ export interface WayfindingTargetView {
   readonly targetKey: string;
   /** Where to point: a spot on the floor plan, or a character (the client knows exactly where they're drawn). */
   readonly target:
-    | { readonly kind: "floorSpot"; readonly position: FloorPosition; readonly heightInMetres: number }
+    | {
+        readonly kind: "floorSpot";
+        readonly position: FloorPosition;
+        readonly heightInMetres: number;
+        /** The furniture or station there, which the scene outlines. */
+        readonly objectIdentifier: string;
+      }
     | { readonly kind: "character"; readonly role: PlayerRole };
   /** What to do there, in a couple of words: "Take it!", "Toy box", "Sink". */
   readonly label: string;
@@ -874,19 +890,24 @@ export interface WayfindingTargetView {
 
 function describeObjectAsWayfindingSpot(
   objectIdentifier: string,
-): { readonly kind: "floorSpot"; readonly position: FloorPosition; readonly heightInMetres: number } | null {
+): Extract<WayfindingTargetView["target"], { readonly kind: "floorSpot" }> | null {
   const objectDefinition = getInteractiveObjectDefinition(objectIdentifier);
   if (!objectDefinition || !("footprint" in objectDefinition)) {
     return null;
   }
-  return { kind: "floorSpot", position: objectDefinition.footprint.centre, heightInMetres: objectDefinition.heightInMetres };
+  return {
+    kind: "floorSpot",
+    position: objectDefinition.footprint.centre,
+    heightInMetres: objectDefinition.heightInMetres,
+    objectIdentifier,
+  };
 }
 
 /**
  * Where the parent should go next, as markers in the room (and arrows at the screen edge
- * when they're off-screen). At most two: Cyrus when he's in danger, plus the one thing the
- * parent is working towards (the home of what they're carrying, the changing table, or
- * the next station of their oldest chore). Cyrus's phone gets none: finding mischief is his game.
+ * when they're off-screen): Cyrus when he's in danger, plus what the parent is working
+ * towards (the home of what they're carrying, the changing table, or else the next station
+ * of every open chore). Cyrus's phone gets none: finding mischief is his game.
  */
 export function describeWayfindingTargets(gameState: GameState, viewerRole: PlayerRole): WayfindingTargetView[] {
   if (viewerRole !== "parent" || (gameState.phase !== "cyrusAwake" && gameState.phase !== "tidyUpRush")) {
@@ -896,7 +917,7 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
   const targets: WayfindingTargetView[] = [];
 
   if (gameState.phase === "cyrusAwake" && !cyrusStatus.isBeingCarried) {
-    if (cyrusStatus.itemInCyrusHands) {
+    if (isCyrusTryingToEatSomething(cyrusStatus.itemInCyrusHands)) {
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Take it!", tone: "danger" });
     } else if (cyrusStatus.climbingObjectIdentifier !== null) {
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Rescue!", tone: "danger" });
@@ -925,44 +946,111 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
     return targets;
   }
 
-  // Hands free: point at the next step of the oldest chore (the one closest to running out).
-  // With no chores yet (the tidy-up rush), point at the nearest mess on the floor instead.
-  if (gameState.taskTickets.length === 0) {
-    const parentPosition = gameState.playerPositions.parent;
-    let nearestMess: { readonly looseItemIdentifier: string; readonly position: FloorPosition } | null = null;
-    for (const looseItem of gameState.looseItems) {
-      if (looseItem.whereabouts.kind !== "onFloor") {
-        continue;
-      }
-      const candidatePosition = looseItem.whereabouts.position;
-      if (
-        !nearestMess ||
-        Math.hypot(candidatePosition.x - parentPosition.x, candidatePosition.z - parentPosition.z) <
-          Math.hypot(nearestMess.position.x - parentPosition.x, nearestMess.position.z - parentPosition.z)
-      ) {
-        nearestMess = { looseItemIdentifier: looseItem.looseItemIdentifier, position: candidatePosition };
-      }
+  // Hands free: point at the next step of every open chore at once, oldest (closest to
+  // running out) first. Several labels pulling different ways is the point: parenting is a lot.
+  const stationsAlreadyMarked = new Set<string>();
+  for (const ticket of gameState.taskTickets) {
+    const nextStep = getNextStepOfTicket(ticket);
+    const stationSpot = nextStep ? describeObjectAsWayfindingSpot(nextStep.stationIdentifier) : null;
+    if (!nextStep || !stationSpot || stationsAlreadyMarked.has(nextStep.stationIdentifier)) {
+      continue;
     }
-    if (nearestMess) {
-      targets.push({
-        targetKey: `mess:${nearestMess.looseItemIdentifier}`,
-        target: { kind: "floorSpot", position: nearestMess.position, heightInMetres: 0 },
-        label: `Tidy the ${getLooseItemDisplayName(nearestMess.looseItemIdentifier)}`,
-        tone: "home",
-      });
-    }
-    return targets;
-  }
-  const oldestTicket = gameState.taskTickets[0];
-  const nextStep = oldestTicket ? getNextStepOfTicket(oldestTicket) : undefined;
-  const stationSpot = nextStep ? describeObjectAsWayfindingSpot(nextStep.stationIdentifier) : null;
-  if (oldestTicket && nextStep && stationSpot) {
+    stationsAlreadyMarked.add(nextStep.stationIdentifier);
     targets.push({
-      targetKey: `chore:${oldestTicket.ticketNumber}:${oldestTicket.completedStepCount}`,
+      targetKey: `chore:${ticket.ticketNumber}:${ticket.completedStepCount}`,
       target: stationSpot,
       label: nextStep.buttonLabel,
       tone: "chore",
     });
   }
   return targets;
+}
+
+// ---------------------------------------------------------------- highlight outlines
+
+/**
+ * Something to outline in the 3D scene because a button would act on it right now: a piece
+ * of furniture or a station, a loose item, or Cyrus himself. Keys are stable strings so the
+ * scene can check "am I highlighted?" cheaply every frame.
+ */
+export type HighlightKey = `object:${string}` | `looseItem:${string}` | `character:${PlayerRole}`;
+
+/**
+ * What the player's buttons would act on, from the interactions available right now: the
+ * context button's choice, plus whatever the Pick up button would grab (Cyrus). Things
+ * that act on nothing in particular (putting Cyrus down, dropping what you carry, escaping
+ * a high chair) outline nothing.
+ */
+export function describeInteractionHighlights(
+  gameState: GameState,
+  availableInteractions: readonly AvailableInteraction[],
+): HighlightKey[] {
+  const highlightKeys = new Set<HighlightKey>();
+  const bestContextInteraction = availableInteractions.find((interaction) => interaction.inputSlot === "contextButton");
+  const bestPickUpInteraction = availableInteractions.find((interaction) => interaction.inputSlot === "pickUpButton");
+
+  for (const interaction of [bestContextInteraction, bestPickUpInteraction]) {
+    if (!interaction) {
+      continue;
+    }
+    const target = interaction.targetIdentifier;
+    switch (interaction.action) {
+      case "openObject":
+      case "closeObject":
+      case "pullObjectDown":
+      case "cleanUpObject":
+      case "climbOnto":
+        if (target) {
+          highlightKeys.add(`object:${target}`);
+        }
+        break;
+      case "pickUpLooseItem":
+      case "grabLooseItem":
+        if (target) {
+          highlightKeys.add(`looseItem:${target}`);
+        }
+        break;
+      case "carryOffLooseItem": {
+        // Off the floor: outline the item. Out of a home: outline the home (the item is inside it).
+        const looseItem = target ? gameState.looseItems.find((candidate) => candidate.looseItemIdentifier === target) : undefined;
+        const homeIdentifier = target ? getLooseItemDefinition(target)?.homeIdentifier : undefined;
+        if (looseItem?.whereabouts.kind === "onFloor") {
+          highlightKeys.add(`looseItem:${looseItem.looseItemIdentifier}`);
+        } else if (homeIdentifier) {
+          highlightKeys.add(`object:${homeIdentifier}`);
+        }
+        break;
+      }
+      case "putLooseItemAway": {
+        const homeIdentifier = target ? getLooseItemDefinition(target)?.homeIdentifier : undefined;
+        if (homeIdentifier) {
+          highlightKeys.add(`object:${homeIdentifier}`);
+        }
+        break;
+      }
+      case "doTaskStep": {
+        const ticket = gameState.taskTickets.find((taskTicket) => String(taskTicket.ticketNumber) === target);
+        const nextStep = ticket ? getNextStepOfTicket(ticket) : undefined;
+        if (nextStep) {
+          highlightKeys.add(`object:${nextStep.stationIdentifier}`);
+        }
+        break;
+      }
+      case "changeDiaper":
+        highlightKeys.add("object:nurseryChangingTable");
+        break;
+      case "sootheCyrus":
+      case "takeLooseItemFromCyrus":
+      case "pickUpCyrus":
+      case "rescueCyrusOffFurniture":
+        highlightKeys.add("character:cyrus");
+        break;
+      case "putCyrusDown":
+      case "dropCarriedLooseItem":
+      case "dropLooseItemAsCyrus":
+      case "escapeContainment":
+        break;
+    }
+  }
+  return [...highlightKeys];
 }

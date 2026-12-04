@@ -26,7 +26,8 @@ import {
  *
  * Idle: a happy bounce, side-to-side wobble and arm flapping, all from one cheap useFrame.
  *
- * Crawling: he tips forward from the hips onto his hands and knees, lifts his bottom, and
+ * Crawling: he tips forward from the hips onto his hands and knees (shins flat on the floor
+ * behind him, not up on his toes), lifts his bottom, and
  * moves opposite hand and knee together (left hand with right knee), with a bottom wiggle
  * and his head up to see where he's going. Like the parent's walk, the crawl cycles with
  * distance covered, so a gremlin sprint is a frantic scramble. Carried: legs dangle and kick.
@@ -73,9 +74,15 @@ const armsUpTiltInRadians = 2.7;
 const torsoPivotPosition = [0, 0.14, 0.02] as const;
 /** On hands and knees: how far forward the torso tips, and how much the bottom lifts. */
 const crawlingTorsoTiltInRadians = 1.05;
-const crawlingBottomLiftInMetres = 0.08;
-/** Legs: sitting they point forward (rotation 0); crawling they point down and back to the knees. */
-const crawlingLegTiltInRadians = -2.05;
+const crawlingBottomLiftInMetres = 0.05;
+/**
+ * Legs: sitting, the whole leg points forward (both joints at 0). Crawling, the thigh points
+ * straight down from the hip to a knee on the floor, and the shin lies flat behind it.
+ */
+const crawlingHipTiltInRadians = -Math.PI / 2;
+const crawlingKneeBendInRadians = -Math.PI / 2;
+/** Where the knee joint sits along the leg (forward of the hip, along -z when sitting). */
+const thighLengthInMetres = 0.11;
 /** One crawl cycle (both hands, both knees) covers this much floor. Babies take tiny "steps". */
 const metresPerCrawlCycle = 0.42;
 /** Speed at which he's fully in crawling pose; slower shuffles blend between sitting and crawling. */
@@ -100,6 +107,8 @@ export function CyrusModel({
   const rightArmPivotRef = useRef<Group>(null);
   const leftLegPivotRef = useRef<Group>(null);
   const rightLegPivotRef = useRef<Group>(null);
+  const leftKneeRef = useRef<Group>(null);
+  const rightKneeRef = useRef<Group>(null);
   const animationPhaseOffset = useMemo(() => Math.random() * 10, []);
   const blendState = useRef({ crawlAmount: 0, carriedAmount: 0, crawlPhaseInRadians: 0 });
 
@@ -154,6 +163,10 @@ export function CyrusModel({
     const armFlapInRadians = Math.sin(animationTimeInSeconds * (mood.isRoaring ? 14 : mood.isCrying ? 7 : 4)) * 0.25;
     const sittingArmTiltInRadians = mood.isRoaring ? armsUpTiltInRadians : 0.9;
     const crawlingArmTiltInRadians = crawlingTorsoTiltInRadians + 0.2;
+    // Crawling, the arms stretch a little so the hands reach the floor (toy proportions: arms are short).
+    const armStretch = 1 + 0.3 * crawlAmount;
+    leftArmPivotRef.current?.scale.set(1, armStretch, 1);
+    rightArmPivotRef.current?.scale.set(1, armStretch, 1);
     if (leftArmPivotRef.current) {
       leftArmPivotRef.current.rotation.x =
         (sittingArmTiltInRadians + armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians + crawlWave * 0.45) * crawlAmount;
@@ -166,17 +179,22 @@ export function CyrusModel({
     // Legs. Sitting: straight out in front. Crawling: down to the knees, each opposite its hand.
     // Carried: dangling, with happy little kicks.
     const danglingKickInRadians = Math.sin(animationTimeInSeconds * 6) * 0.3;
-    for (const { legPivot, sideSign } of [
-      { legPivot: leftLegPivotRef.current, sideSign: -1 },
-      { legPivot: rightLegPivotRef.current, sideSign: 1 },
+    for (const { legPivot, knee, sideSign } of [
+      { legPivot: leftLegPivotRef.current, knee: leftKneeRef.current, sideSign: -1 },
+      { legPivot: rightLegPivotRef.current, knee: rightKneeRef.current, sideSign: 1 },
     ]) {
-      if (!legPivot) {
+      if (!legPivot || !knee) {
         continue;
       }
-      const crawlingLegSwingInRadians = -sideSign * crawlWave * 0.35;
-      const notCarriedTilt = (crawlingLegTiltInRadians + crawlingLegSwingInRadians) * crawlAmount;
-      const carriedTilt = -1.15 + sideSign * danglingKickInRadians;
-      legPivot.rotation.x = notCarriedTilt * (1 - carriedAmount) + carriedTilt * carriedAmount;
+      // Each knee shuffles forward and back with the opposite hand; the shin lifts a touch as it comes forward.
+      const crawlingLegSwingInRadians = -sideSign * crawlWave * 0.3;
+      const shinLiftInRadians = Math.max(0, -sideSign * crawlWave) * 0.25;
+      const notCarriedHipTilt = (crawlingHipTiltInRadians + crawlingLegSwingInRadians) * crawlAmount;
+      const notCarriedKneeBend = (crawlingKneeBendInRadians - shinLiftInRadians) * crawlAmount;
+      const carriedHipTilt = -1.15 + sideSign * danglingKickInRadians;
+      const carriedKneeBend = -0.35 - sideSign * danglingKickInRadians * 0.5;
+      legPivot.rotation.x = notCarriedHipTilt * (1 - carriedAmount) + carriedHipTilt * carriedAmount;
+      knee.rotation.x = notCarriedKneeBend * (1 - carriedAmount) + carriedKneeBend * carriedAmount;
       legPivot.rotation.y = sideSign * -0.3 * (1 - crawlAmount * 0.7);
       // Crawling, the hips sit further back (behind the tipped-forward torso).
       legPivot.position.set(sideSign * (0.085 + 0.005 * crawlAmount), 0.065 + 0.06 * crawlAmount, -0.06 + 0.12 * crawlAmount);
@@ -191,21 +209,31 @@ export function CyrusModel({
   const [torsoPivotX, torsoPivotY, torsoPivotZ] = torsoPivotPosition;
   return (
     <group ref={wholeBabyRef}>
-      {/* Legs stick straight out in front (-z) when sitting, slightly splayed, with white socks. */}
+      {/* Legs stick straight out in front (-z) when sitting, slightly splayed, with white socks. Thigh from the hip, shin from the knee. */}
       {[
-        { legPivotRef: leftLegPivotRef, sideSign: -1 },
-        { legPivotRef: rightLegPivotRef, sideSign: 1 },
-      ].map(({ legPivotRef, sideSign }) => (
+        { legPivotRef: leftLegPivotRef, kneeRef: leftKneeRef, sideSign: -1 },
+        { legPivotRef: rightLegPivotRef, kneeRef: rightKneeRef, sideSign: 1 },
+      ].map(({ legPivotRef, kneeRef, sideSign }) => (
         <group key={sideSign} ref={legPivotRef} position={[sideSign * 0.085, 0.065, -0.06]} rotation={[0, sideSign * -0.3, 0]}>
           <ToyCapsule
             radius={0.058}
-            length={0.12}
-            position={[0, 0, -0.08]}
+            length={0.05}
+            position={[0, 0, -thighLengthInMetres / 2]}
             rotation={[Math.PI / 2, 0, 0]}
             color={onesieColor}
             castShadow
           />
-          <ToyBall radius={0.055} stretch={[1, 1.05, 1.3]} position={[0, 0.01, -0.2]} color={toyPalette.white} />
+          <group ref={kneeRef} position={[0, 0, -thighLengthInMetres]}>
+            <ToyCapsule
+              radius={0.056}
+              length={0.05}
+              position={[0, 0, -0.04]}
+              rotation={[Math.PI / 2, 0, 0]}
+              color={onesieColor}
+              castShadow
+            />
+            <ToyBall radius={0.055} stretch={[1, 1.05, 1.3]} position={[0, 0.01, -0.095]} color={toyPalette.white} />
+          </group>
         </group>
       ))}
 

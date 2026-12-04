@@ -8,16 +8,22 @@ import {
   interactiveObjectDefinitions,
   looseItemHomeDefinitions,
 } from "../apartment/index.ts";
-import { addRecentHappening, type GameState, type InteractiveObjectState, type PlayerRole } from "./game-state.ts";
 import {
-  countLooseItemsPutAwayInHome,
+  addRecentHappening,
+  type GameState,
+  type InteractiveObjectState,
+  isCyrusTryingToEatSomething,
+  type PlayerRole,
+} from "./game-state.ts";
+import {
   dropCarriedLooseItem,
-  dumpOutLooseItemHome,
+  dropLooseItemCyrusIsCarrying,
   getLooseItemDisplayName,
   getLooseItemHomeFootprint,
   isLooseItemHomeOpenToCyrus,
   pickUpLooseItem,
   putCarriedLooseItemAway,
+  startCarryingLooseItem,
   startGrabbingLooseItem,
   takeLooseItemFromCyrus,
 } from "./loose-item-rules.ts";
@@ -40,7 +46,8 @@ export type InteractionAction =
   | "pullObjectDown"
   | "climbOnto"
   | "grabLooseItem"
-  | "dumpOutLooseItemHome"
+  | "carryOffLooseItem"
+  | "dropLooseItemAsCyrus"
   // Parent
   | "closeObject"
   | "cleanUpObject"
@@ -249,54 +256,83 @@ function findParentLooseItemInteractions(gameState: GameState): InteractionCandi
   });
 }
 
-/** Loose items for Cyrus: grab something mouthable off the floor, or dump out a home that has things in it. */
+/**
+ * Loose items for Cyrus. Hands empty: grab something mouthable off the floor (to chew), pick
+ * up anything else off the floor, or take one thing out of a home (to spread around the
+ * apartment). Carrying something: drop it wherever he is.
+ */
 function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandidate[] {
   const cyrusPosition = gameState.playerPositions.cyrus;
   const reach = gameTuning.interactionReachInMetres;
-  const availableInteractions: InteractionCandidate[] = [];
+  const itemInCyrusHands = gameState.cyrusStatus.itemInCyrusHands;
 
-  if (gameState.cyrusStatus.itemInCyrusHands === null) {
-    for (const looseItem of gameState.looseItems) {
-      if (
-        looseItem.whereabouts.kind !== "onFloor" ||
-        !getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth
-      ) {
-        continue;
-      }
-      const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, looseItem.whereabouts.position);
-      if (distanceInMetres <= reach) {
-        availableInteractions.push({
-          action: "grabLooseItem",
-          targetIdentifier: looseItem.looseItemIdentifier,
-          buttonLabel: `Grab the ${getLooseItemDisplayName(looseItem.looseItemIdentifier)}`,
-          distanceInMetres,
-          priority: ordinaryPriority,
-        });
-      }
-    }
+  if (itemInCyrusHands !== null) {
+    return itemInCyrusHands.stage === "carrying"
+      ? [
+          {
+            action: "dropLooseItemAsCyrus",
+            targetIdentifier: null,
+            buttonLabel: `Drop the ${getLooseItemDisplayName(itemInCyrusHands.looseItemIdentifier)}`,
+            distanceInMetres: 0,
+            // Below the furniture he's next to: dropping things is what he does on his way past.
+            priority: ordinaryPriority + 1,
+          },
+        ]
+      : [];
   }
 
-  if (gameState.cyrusStatus.dumpOutCooldownMillisecondsRemaining <= 0) {
-    for (const homeDefinition of looseItemHomeDefinitions) {
-      const homeFootprint = getLooseItemHomeFootprint(homeDefinition.homeIdentifier);
-      if (
-        !homeFootprint ||
-        !isLooseItemHomeOpenToCyrus(gameState, homeDefinition.homeIdentifier) ||
-        countLooseItemsPutAwayInHome(gameState, homeDefinition.homeIdentifier) === 0
-      ) {
-        continue;
-      }
-      const distanceInMetres = distanceFromPositionToFootprint(cyrusPosition, homeFootprint);
-      if (distanceInMetres <= reach) {
-        availableInteractions.push({
-          action: "dumpOutLooseItemHome",
-          targetIdentifier: homeDefinition.homeIdentifier,
-          buttonLabel: `Dump the ${homeDefinition.displayName}`,
-          distanceInMetres,
-          // Beats climbing the toy box he's standing next to: dumping it is the better prank.
-          priority: carryingPriority,
-        });
-      }
+  const availableInteractions: InteractionCandidate[] = [];
+  for (const looseItem of gameState.looseItems) {
+    if (looseItem.whereabouts.kind !== "onFloor") {
+      continue;
+    }
+    const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, looseItem.whereabouts.position);
+    if (distanceInMetres > reach) {
+      continue;
+    }
+    const itemName = getLooseItemDisplayName(looseItem.looseItemIdentifier);
+    availableInteractions.push(
+      getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth
+        ? {
+            action: "grabLooseItem",
+            targetIdentifier: looseItem.looseItemIdentifier,
+            buttonLabel: `Grab the ${itemName}`,
+            distanceInMetres,
+            priority: ordinaryPriority,
+          }
+        : {
+            action: "carryOffLooseItem",
+            targetIdentifier: looseItem.looseItemIdentifier,
+            buttonLabel: `Pick up the ${itemName}`,
+            distanceInMetres,
+            priority: ordinaryPriority,
+          },
+    );
+  }
+
+  for (const homeDefinition of looseItemHomeDefinitions) {
+    const homeFootprint = getLooseItemHomeFootprint(homeDefinition.homeIdentifier);
+    if (!homeFootprint || !isLooseItemHomeOpenToCyrus(gameState, homeDefinition.homeIdentifier)) {
+      continue;
+    }
+    const firstItemPutAwayHere = gameState.looseItems.find(
+      (looseItem) =>
+        looseItem.whereabouts.kind === "putAway" &&
+        getLooseItemDefinition(looseItem.looseItemIdentifier)?.homeIdentifier === homeDefinition.homeIdentifier,
+    );
+    if (!firstItemPutAwayHere) {
+      continue;
+    }
+    const distanceInMetres = distanceFromPositionToFootprint(cyrusPosition, homeFootprint);
+    if (distanceInMetres <= reach) {
+      availableInteractions.push({
+        action: "carryOffLooseItem",
+        targetIdentifier: firstItemPutAwayHere.looseItemIdentifier,
+        buttonLabel: `Take out the ${getLooseItemDisplayName(firstItemPutAwayHere.looseItemIdentifier)}`,
+        distanceInMetres,
+        // Beats climbing the toy box he's standing next to: emptying it is the better prank.
+        priority: carryingPriority,
+      });
     }
   }
   return availableInteractions;
@@ -371,14 +407,17 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
     });
   }
 
-  // Whatever he's grabbing or chewing: take it (it ends up in your hands, anything you held gets dropped).
+  // Whatever he's carrying off, grabbing or chewing: take it (it ends up in your hands, anything you held gets dropped).
+  // Only an emergency if he's about to eat it.
   if (cyrusStatus.itemInCyrusHands !== null && isCyrusInReach) {
+    const isAboutToEatIt = isCyrusTryingToEatSomething(cyrusStatus.itemInCyrusHands);
+    const itemName = getLooseItemDisplayName(cyrusStatus.itemInCyrusHands.looseItemIdentifier);
     availableInteractions.push({
       action: "takeLooseItemFromCyrus",
       targetIdentifier: null,
-      buttonLabel: `Take the ${getLooseItemDisplayName(cyrusStatus.itemInCyrusHands.looseItemIdentifier)}!`,
+      buttonLabel: isAboutToEatIt ? `Take the ${itemName}!` : `Take the ${itemName}`,
       distanceInMetres: distanceToCyrus,
-      priority: emergencyPriority,
+      priority: isAboutToEatIt ? emergencyPriority : ordinaryPriority,
     });
   }
 
@@ -575,8 +614,11 @@ export function applyInteraction(
     case "grabLooseItem":
       return { gameState: startGrabbingLooseItem(gameState, targetIdentifier), wasApplied: true };
 
-    case "dumpOutLooseItemHome":
-      return { gameState: dumpOutLooseItemHome(gameState, targetIdentifier), wasApplied: true };
+    case "carryOffLooseItem":
+      return { gameState: startCarryingLooseItem(gameState, targetIdentifier), wasApplied: true };
+
+    case "dropLooseItemAsCyrus":
+      return { gameState: dropLooseItemCyrusIsCarrying(gameState), wasApplied: true };
 
     case "climbOnto": {
       const objectDefinition = getInteractiveObjectDefinition(targetIdentifier);

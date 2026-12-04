@@ -252,8 +252,8 @@ describe("the parent carrying things home", () => {
   });
 });
 
-describe("Cyrus dumping things back out", () => {
-  it("dumps everything put away in a home onto the floor around him, then has to wait", () => {
+describe("Cyrus making a mess", () => {
+  it("takes one toy out of the toy box at a time, crawls off with it and drops it somewhere else", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheToyBox });
     gameState = {
       ...gameState,
@@ -263,40 +263,66 @@ describe("Cyrus dumping things back out", () => {
         { looseItemIdentifier: "hallwaySock", whereabouts: { kind: "putAway" } },
       ],
     };
-    // The toy box holds the crayon and the blocks; the sock lives in the hamper.
-    gameState = doInteraction(gameState, "cyrus", "dumpOutLooseItemHome", "nurseryToyBox");
-    expect(whereIs(gameState, "livingRoomCrayon")).toBe("onFloor");
-    expect(whereIs(gameState, "nurseryBlocks")).toBe("onFloor");
-    expect(whereIs(gameState, "hallwaySock")).toBe("putAway");
-    expect(gameState.recentHappenings.at(-1)?.description).toBe("Cyrus dumped out the toy box!");
+    // Emptying the toy box beats climbing it.
+    expect(getAvailableInteractions(gameState, "cyrus")[0]).toMatchObject({
+      action: "carryOffLooseItem",
+      targetIdentifier: "livingRoomCrayon",
+    });
+    gameState = doInteraction(gameState, "cyrus", "carryOffLooseItem", "livingRoomCrayon");
+    expect(gameState.cyrusStatus.itemInCyrusHands).toMatchObject({ looseItemIdentifier: "livingRoomCrayon", stage: "carrying" });
+    expect(whereIs(gameState, "nurseryBlocks")).toBe("putAway");
+    expect(gameState.recentHappenings.at(-1)?.description).toBe("Cyrus took the crayon out of the toy box!");
 
-    // Put the crayon back, and he can't dump it again until the cooldown runs out.
-    gameState = {
-      ...gameState,
-      looseItems: gameState.looseItems.map((looseItem) =>
-        looseItem.looseItemIdentifier === "livingRoomCrayon" ? { ...looseItem, whereabouts: { kind: "putAway" } } : looseItem,
-      ),
-    };
-    expect(availableActions(gameState, "cyrus")).not.toContain("dumpOutLooseItemHome:nurseryToyBox");
-    gameState = advanceGameClock(gameState, gameTuning.cyrusDumpOutCooldownInMilliseconds);
-    expect(availableActions(gameState, "cyrus")).toContain("dumpOutLooseItemHome:nurseryToyBox");
+    // Hands full: one thing at a time, and carrying isn't dangerous (no timer, no boo-boo).
+    expect(availableActions(gameState, "cyrus").some((action) => action.startsWith("carryOffLooseItem"))).toBe(false);
+    gameState = advanceGameClock(gameState, 30_000);
+    expect(gameState.booBooCount).toBe(0);
+
+    gameState = walkTo(gameState, "cyrus", { x: 2, z: 3.5 });
+    gameState = doInteraction(gameState, "cyrus", "dropLooseItemAsCyrus", null);
+    expect(getLooseItemState(gameState, "livingRoomCrayon")?.whereabouts).toMatchObject({ kind: "onFloor" });
+    expect(gameState.cyrusStatus.itemInCyrusHands).toBeNull();
   });
 
-  it("an empty home has nothing to dump", () => {
+  it("can pick up laundry off the floor to move it somewhere worse, but grabs crayons to eat", () => {
+    let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheCrayon });
+    gameState = {
+      ...gameState,
+      looseItems: [
+        ...gameState.looseItems,
+        { looseItemIdentifier: "livingRoomCouchLaundry", whereabouts: { kind: "onFloor", position: { x: 3.6, z: 4.6 } } },
+      ],
+    };
+    expect(availableActions(gameState, "cyrus")).toContain("carryOffLooseItem:livingRoomCouchLaundry");
+    expect(availableActions(gameState, "cyrus")).toContain("grabLooseItem:livingRoomCrayon");
+    expect(availableActions(gameState, "cyrus")).not.toContain("carryOffLooseItem:livingRoomCrayon");
+  });
+
+  it("the parent can take a toy off him too, without it counting as an emergency", () => {
+    let gameState = createAwakeStateWithPlayersAt({ parent: besideTheToyBox, cyrus: besideTheToyBox });
+    gameState = { ...gameState, looseItems: [{ looseItemIdentifier: "nurseryBlocks", whereabouts: { kind: "putAway" } }] };
+    gameState = doInteraction(gameState, "cyrus", "carryOffLooseItem", "nurseryBlocks");
+    const takeInteraction = getAvailableInteractions(gameState, "parent").find(
+      (availableInteraction) => availableInteraction.action === "takeLooseItemFromCyrus",
+    );
+    expect(takeInteraction?.priority).toBeGreaterThan(0);
+    gameState = doInteraction(gameState, "parent", "takeLooseItemFromCyrus", null);
+    expect(gameState.parentStatus.carriedLooseItemIdentifier).toBe("nurseryBlocks");
+  });
+
+  it("an empty home has nothing to take", () => {
     const gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheToyBox });
-    expect(availableActions(gameState, "cyrus")).not.toContain("dumpOutLooseItemHome:nurseryToyBox");
+    expect(availableActions(gameState, "cyrus").some((action) => action.startsWith("carryOffLooseItem"))).toBe(false);
   });
 
   it("the sponge under the sink is safe until he opens the cabinet, and a cabinet lock keeps it that way", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheSinkCabinet });
-    expect(availableActions(gameState, "cyrus")).not.toContain("dumpOutLooseItemHome:kitchenSinkCabinet");
+    expect(availableActions(gameState, "cyrus")).not.toContain("carryOffLooseItem:kitchenDishSponge");
     gameState = doInteraction(gameState, "cyrus", "openObject", "kitchenSinkCabinet");
-    gameState = doInteraction(gameState, "cyrus", "dumpOutLooseItemHome", "kitchenSinkCabinet");
-    expect(whereIs(gameState, "kitchenDishSponge")).toBe("onFloor");
+    gameState = doInteraction(gameState, "cyrus", "carryOffLooseItem", "kitchenDishSponge");
+    expect(whereIs(gameState, "kitchenDishSponge")).toBe("inCyrusHands");
 
-    const lockedState: GameState = {
-      ...createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheSinkCabinet }),
-    };
+    const lockedState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheSinkCabinet });
     const lockedCabinetState: GameState = {
       ...lockedState,
       objectStates: {
@@ -305,14 +331,6 @@ describe("Cyrus dumping things back out", () => {
       },
     };
     expect(availableActions(lockedCabinetState, "cyrus")).not.toContain("openObject:kitchenSinkCabinet");
-    expect(availableActions(lockedCabinetState, "cyrus")).not.toContain("dumpOutLooseItemHome:kitchenSinkCabinet");
-  });
-
-  it("dumping beats climbing on the button when he's next to a full toy box", () => {
-    const gameState: GameState = {
-      ...createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheToyBox }),
-      looseItems: [{ looseItemIdentifier: "nurseryBlocks", whereabouts: { kind: "putAway" } }],
-    };
-    expect(getAvailableInteractions(gameState, "cyrus")[0]?.action).toBe("dumpOutLooseItemHome");
+    expect(availableActions(lockedCabinetState, "cyrus")).not.toContain("carryOffLooseItem:kitchenDishSponge");
   });
 });

@@ -22,8 +22,6 @@ export const gameplayHighlightColors = {
   cyrusIsClimbingHereGlowStrength: 0.55,
   /** The pulsing ring under small things Cyrus could put in his mouth. */
   mouthableWarningRing: "#fff1a8",
-  /** Where the parent is headed (a chore station, the home of what they carry): a calm mint. */
-  wayfindingDestination: "#7ef0c4",
 } as const;
 
 /** A shared, friendly palette for the "bright, toy-like" art direction. */

@@ -7,6 +7,7 @@ import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
 import { MouthableWarningRing } from "../models/interactive-object-models.tsx";
 import { getLooseItemScaleWhenHeld, LooseItemModel } from "../models/LooseItemModels.tsx";
 import { useGameClientStore } from "../state/game-client-store.ts";
+import { HighlightOutline } from "./HighlightOutline.tsx";
 
 /**
  * Loose items lying on the floor (see the shared loose-items list). Items in someone's
@@ -45,9 +46,11 @@ const LooseItemOnTheFloor = memo(function LooseItemOnTheFloor(props: {
   return (
     <group position={[props.positionAlongX, 0, props.positionAlongZ]}>
       {isMouthable && <MouthableWarningRing />}
-      <BakedStaticModel bakeKey={props.looseItemIdentifier}>
-        <LooseItemModel looseItemIdentifier={props.looseItemIdentifier} />
-      </BakedStaticModel>
+      <HighlightOutline highlightKey={`looseItem:${props.looseItemIdentifier}`}>
+        <BakedStaticModel bakeKey={props.looseItemIdentifier}>
+          <LooseItemModel looseItemIdentifier={props.looseItemIdentifier} />
+        </BakedStaticModel>
+      </HighlightOutline>
     </group>
   );
 });

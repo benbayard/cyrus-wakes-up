@@ -47,8 +47,6 @@ export const gameTuning = {
    */
   cyrusGrabDurationInMilliseconds: 2_000,
   uhOhTimerDurationInMilliseconds: 5_000,
-  /** After Cyrus dumps out the toy box (or the hamper, the trash…) he has to wait this long to dump another. */
-  cyrusDumpOutCooldownInMilliseconds: 12_000,
   /** Standing on furniture fills the wobble meter in this long; a full meter means he falls (boo-boo). */
   wobbleMeterFillDurationInMilliseconds: 4_000,
 

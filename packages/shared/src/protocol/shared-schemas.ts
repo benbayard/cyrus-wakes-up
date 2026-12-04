@@ -80,11 +80,10 @@ export const gameStateSchema = z.object({
     itemInCyrusHands: z
       .object({
         looseItemIdentifier: z.string(),
-        stage: z.enum(["grabbing", "chewing"]),
+        stage: z.enum(["carrying", "grabbing", "chewing"]),
         millisecondsLeftInStage: z.number(),
       })
       .nullable(),
-    dumpOutCooldownMillisecondsRemaining: z.number().nonnegative(),
     climbingObjectIdentifier: z.string().nullable(),
     wobbleMeterFraction: z.number().min(0).max(1),
     isBeingCarried: z.boolean(),
@@ -147,7 +146,8 @@ export const interactionActionSchema = z.enum([
   "pullObjectDown",
   "climbOnto",
   "grabLooseItem",
-  "dumpOutLooseItemHome",
+  "carryOffLooseItem",
+  "dropLooseItemAsCyrus",
   "closeObject",
   "cleanUpObject",
   "pickUpLooseItem",

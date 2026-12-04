@@ -21,8 +21,8 @@ export function RoleGoals({ playerRole }: { readonly playerRole: PlayerRole }) {
     </>
   ) : (
     <>
-      <GoalRow icon="bandage" tone="danger" title="Get three boo-boos" detail="Grab things to chew, climb, dump the toy box." />
-      <GoalRow icon="tear" tone="parent" title="Wear them down" detail="Cry and fill your diaper to drain their sanity." />
+      <GoalRow icon="bandage" tone="danger" title="Get three boo-boos" detail="Chew crayons and socks, climb the couch." />
+      <GoalRow icon="tear" tone="parent" title="Wear them down" detail="Cry, fill your diaper, spread toys everywhere." />
       <GoalRow icon="moon" tone="gold" title="Beat the nap" detail="If you're safe at nap time, the parent wins." />
     </>
   );

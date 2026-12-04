@@ -10,6 +10,7 @@ import type { Group } from "three";
 import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
 import { InteractiveObjectLocalModel } from "../models/interactive-object-models.tsx";
 import { useGameClientStore } from "../state/game-client-store.ts";
+import { HighlightOutline } from "./HighlightOutline.tsx";
 
 /**
  * Every interactive object from the shared object list, drawn with its model (see
@@ -90,10 +91,13 @@ const PlacedInteractiveObject = memo(function PlacedInteractiveObject(props: {
   const { objectDefinition, isOpen, isKnockedOntoFloor, isCyrusClimbingOnIt } = props;
   const visualState = { isOpen, isKnockedOntoFloor, isCyrusClimbingOnIt };
   // Each object is baked into a few merged meshes (see BakedStaticModel) and re-baked when its state changes.
+  // Outlined in yellow when your button would act on it, mint when it's where you're headed.
   const bakedModel = (
-    <BakedStaticModel bakeKey={`${isOpen}|${isKnockedOntoFloor}|${isCyrusClimbingOnIt}`}>
-      <InteractiveObjectLocalModel objectDefinition={objectDefinition} visualState={visualState} />
-    </BakedStaticModel>
+    <HighlightOutline highlightKey={`object:${objectDefinition.objectIdentifier}`}>
+      <BakedStaticModel bakeKey={`${isOpen}|${isKnockedOntoFloor}|${isCyrusClimbingOnIt}`}>
+        <InteractiveObjectLocalModel objectDefinition={objectDefinition} visualState={visualState} />
+      </BakedStaticModel>
+    </HighlightOutline>
   );
 
   switch (objectDefinition.objectKind) {

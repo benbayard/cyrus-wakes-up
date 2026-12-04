@@ -21,6 +21,7 @@ import { liveMovementState, useGameClientStore } from "../state/game-client-stor
 import { ActivityAnimations } from "./ActivityAnimations.tsx";
 import { ApartmentGreybox } from "./ApartmentGreybox.tsx";
 import { FurnitureGreybox, getCyrusStandingHeight } from "./FurnitureGreybox.tsx";
+import { UpdateHighlights } from "./HighlightOutline.tsx";
 import { LooseItemsOnTheFloor } from "./LooseItems.tsx";
 import { PlayerAvatar } from "./PlayerAvatar.tsx";
 import { TrackCharacterHeadOnScreen } from "./ProgressBarAboveCharacter.tsx";
@@ -62,6 +63,7 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
       <LocallyControlledPlayer myRole={myRole} />
       <InterpolatedRemotePlayer opponentRole={opponentRole} />
       <WayfindingInScene myRole={myRole} />
+      <UpdateHighlights myRole={myRole} />
     </Canvas>
   );
 }

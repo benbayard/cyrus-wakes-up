@@ -15,8 +15,9 @@ import { gameTuning } from "./tuning.ts";
 /**
  * The rules for loose items (see apartment/loose-items.ts for the items themselves).
  *
- * The loop: the parent picks an item up and carries it to its home. Cyrus dumps homes
- * back out, or grabs something mouthable and starts chewing. Taking an item off Cyrus
+ * The loop: the parent picks an item up and carries it to its home. Cyrus takes things
+ * back out and spreads them around the apartment, or grabs something mouthable and starts
+ * chewing. Taking an item off Cyrus
  * leaves it in the parent's hands, so the parent has to walk it home while Cyrus crawls
  * off to the next bit of mischief.
  *
@@ -38,9 +39,9 @@ export function getLooseItemHomeFootprint(homeIdentifier: string): FloorFootprin
   return homeObject && "footprint" in homeObject ? homeObject.footprint : undefined;
 }
 
-/** True when a home can be dumped out right now: Cyrus can reach inside, and any door on it is open. */
+/** True when Cyrus can reach into a home right now: it's within his reach (not the sink), and any door on it is open. */
 export function isLooseItemHomeOpenToCyrus(gameState: GameState, homeIdentifier: string): boolean {
-  if (!getLooseItemHomeDefinition(homeIdentifier)?.cyrusCanDumpItOut) {
+  if (!getLooseItemHomeDefinition(homeIdentifier)?.cyrusCanReachInside) {
     return false;
   }
   const homeObjectState = gameState.objectStates[homeIdentifier];
@@ -152,64 +153,55 @@ export function startGrabbingLooseItem(gameState: GameState, looseItemIdentifier
   return addRecentHappening(stateWithItemInHands, `Cyrus is reaching for the ${getLooseItemDisplayName(looseItemIdentifier)}…`);
 }
 
-/** Everything put away in this home spills onto the floor around Cyrus. */
-export function dumpOutLooseItemHome(gameState: GameState, homeIdentifier: string): GameState {
-  let spilledItemCount = 0;
-  const cyrusPosition = gameState.playerPositions.cyrus;
-  const looseItemsAfterDump = gameState.looseItems.map((looseItem): LooseItemState => {
-    if (
-      looseItem.whereabouts.kind !== "putAway" ||
-      getLooseItemDefinition(looseItem.looseItemIdentifier)?.homeIdentifier !== homeIdentifier
-    ) {
-      return looseItem;
-    }
-    // Spread the items in a little ring around him (golden-angle steps never land on top of each other).
-    const ringAngleInRadians = spilledItemCount * 2.4;
-    const ringRadiusInMetres = 0.35 + 0.1 * spilledItemCount;
-    spilledItemCount += 1;
-    return {
-      ...looseItem,
-      whereabouts: {
-        kind: "onFloor",
-        position: findOpenFloorNear({
-          x: cyrusPosition.x + Math.cos(ringAngleInRadians) * ringRadiusInMetres,
-          z: cyrusPosition.z + Math.sin(ringAngleInRadians) * ringRadiusInMetres,
-        }),
-      },
-    };
-  });
+/**
+ * Cyrus picks something up to make a mess with: a toy out of the toy box (or a sock out of
+ * the hamper…), or something off the floor to move somewhere worse. He crawls off with it
+ * until he drops it. One thing at a time.
+ */
+export function startCarryingLooseItem(gameState: GameState, looseItemIdentifier: string): GameState {
+  const looseItem = getLooseItemState(gameState, looseItemIdentifier);
+  const wasPutAway = looseItem?.whereabouts.kind === "putAway";
+  const stateWithItemInHands: GameState = {
+    ...setLooseItemWhereabouts(gameState, looseItemIdentifier, { kind: "inCyrusHands" }),
+    cyrusStatus: {
+      ...gameState.cyrusStatus,
+      itemInCyrusHands: { looseItemIdentifier, stage: "carrying", millisecondsLeftInStage: 0 },
+    },
+  };
+  if (!wasPutAway) {
+    return stateWithItemInHands;
+  }
+  const homeIdentifier = getLooseItemDefinition(looseItemIdentifier)?.homeIdentifier ?? "";
   const homeName = getLooseItemHomeDefinition(homeIdentifier)?.displayName ?? "box";
   return addRecentHappening(
-    {
-      ...gameState,
-      looseItems: looseItemsAfterDump,
-      cyrusStatus: {
-        ...gameState.cyrusStatus,
-        dumpOutCooldownMillisecondsRemaining: gameTuning.cyrusDumpOutCooldownInMilliseconds,
-      },
-    },
-    `Cyrus dumped out the ${homeName}!`,
+    stateWithItemInHands,
+    `Cyrus took the ${getLooseItemDisplayName(looseItemIdentifier)} out of the ${homeName}!`,
   );
 }
 
+/** Cyrus lets go of whatever he's carrying: it lands on the floor wherever he is. */
+export function dropLooseItemCyrusIsCarrying(gameState: GameState): GameState {
+  const itemInCyrusHands = gameState.cyrusStatus.itemInCyrusHands;
+  if (itemInCyrusHands?.stage !== "carrying") {
+    return gameState;
+  }
+  return {
+    ...setLooseItemWhereabouts(gameState, itemInCyrusHands.looseItemIdentifier, {
+      kind: "onFloor",
+      position: findOpenFloorNear(gameState.playerPositions.cyrus),
+    }),
+    cyrusStatus: { ...gameState.cyrusStatus, itemInCyrusHands: null },
+  };
+}
+
 /**
- * Cyrus's grab → chew timer, and his dump-out cooldown. A grab that runs its course turns
- * into chewing (the Uh-oh countdown); a chew that runs its course means he swallowed it.
+ * Cyrus's grab → chew timer. A grab that runs its course turns into chewing (the Uh-oh
+ * countdown); a chew that runs its course means he swallowed it. Carrying has no timer.
  */
 export function advanceLooseItemTimers(gameState: GameState, elapsedMilliseconds: number): GameState {
-  let updatedState: GameState = {
-    ...gameState,
-    cyrusStatus: {
-      ...gameState.cyrusStatus,
-      dumpOutCooldownMillisecondsRemaining: Math.max(
-        0,
-        gameState.cyrusStatus.dumpOutCooldownMillisecondsRemaining - elapsedMilliseconds,
-      ),
-    },
-  };
-
+  let updatedState = gameState;
   const itemInCyrusHands = updatedState.cyrusStatus.itemInCyrusHands;
-  if (itemInCyrusHands === null) {
+  if (itemInCyrusHands === null || itemInCyrusHands.stage === "carrying") {
     return updatedState;
   }
   const itemName = getLooseItemDisplayName(itemInCyrusHands.looseItemIdentifier);

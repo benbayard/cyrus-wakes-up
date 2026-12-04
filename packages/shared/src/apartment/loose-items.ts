@@ -5,8 +5,8 @@ import type { FloorPosition } from "./index.ts";
  * dishes, blocks…
  *
  * Every loose item has a home (the toy box, the laundry hamper, the trash can…). The
- * parent tidies by carrying items home one at a time. Cyrus makes mess by dumping homes
- * back out, and some items (the "mouthable" ones) he can grab and try to eat. When the
+ * parent tidies by carrying items home one at a time. Cyrus makes mess by taking things
+ * back out and carrying them off, and some items (the "mouthable" ones) he can grab and try to eat. When the
  * parent takes one off him, it ends up in the parent's hands, ready to put away. That's
  * the chase loop the whole round is built around.
  */
@@ -30,21 +30,21 @@ export interface LooseItemHomeDefinition {
   /** Used in button labels: "Put it in the toy box". */
   readonly displayName: string;
   /**
-   * Whether Cyrus can pull everything back out of it. The sink is up on the counter where
-   * he can't reach. Cabinets have to be opened (and not baby-locked) first.
+   * Whether Cyrus can take things back out of it. The sink is up on the counter where he
+   * can't reach. Cabinets have to be opened (and not baby-locked) first.
    */
-  readonly cyrusCanDumpItOut: boolean;
+  readonly cyrusCanReachInside: boolean;
 }
 
 export const looseItemHomeDefinitions: readonly LooseItemHomeDefinition[] = [
-  { homeIdentifier: "nurseryToyBox", displayName: "toy box", cyrusCanDumpItOut: true },
-  { homeIdentifier: "nurseryLaundryHamper", displayName: "hamper", cyrusCanDumpItOut: true },
-  { homeIdentifier: "livingRoomBookshelf", displayName: "bookshelf", cyrusCanDumpItOut: true },
-  { homeIdentifier: "kitchenTrashCan", displayName: "trash", cyrusCanDumpItOut: true },
-  { homeIdentifier: "kitchenSink", displayName: "sink", cyrusCanDumpItOut: false },
-  { homeIdentifier: "kitchenSinkCabinet", displayName: "sink cabinet", cyrusCanDumpItOut: true },
-  { homeIdentifier: "bathroomVanityCabinet", displayName: "bathroom cabinet", cyrusCanDumpItOut: true },
-  { homeIdentifier: "hallwayFrontDoor", displayName: "shoe rack", cyrusCanDumpItOut: true },
+  { homeIdentifier: "nurseryToyBox", displayName: "toy box", cyrusCanReachInside: true },
+  { homeIdentifier: "nurseryLaundryHamper", displayName: "hamper", cyrusCanReachInside: true },
+  { homeIdentifier: "livingRoomBookshelf", displayName: "bookshelf", cyrusCanReachInside: true },
+  { homeIdentifier: "kitchenTrashCan", displayName: "trash", cyrusCanReachInside: true },
+  { homeIdentifier: "kitchenSink", displayName: "sink", cyrusCanReachInside: false },
+  { homeIdentifier: "kitchenSinkCabinet", displayName: "sink cabinet", cyrusCanReachInside: true },
+  { homeIdentifier: "bathroomVanityCabinet", displayName: "bathroom cabinet", cyrusCanReachInside: true },
+  { homeIdentifier: "hallwayFrontDoor", displayName: "shoe rack", cyrusCanReachInside: true },
 ];
 
 export interface LooseItemDefinition {
@@ -55,7 +55,7 @@ export interface LooseItemDefinition {
   readonly cyrusCanPutItInHisMouth: boolean;
   /**
    * Where it is when the round starts. Items that start put away (the sponge in the sink
-   * cabinet) only become a danger once Cyrus opens their home and dumps it out.
+   * cabinet) only become a danger once Cyrus opens their home and takes them out.
    */
   readonly startsOut: { readonly where: "onFloor"; readonly position: FloorPosition } | { readonly where: "putAway" };
   /**

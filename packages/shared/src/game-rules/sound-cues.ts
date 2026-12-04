@@ -1,4 +1,4 @@
-import { countMessItemsOnTheFloor, type GameState, type PlayerRole } from "./game-state.ts";
+import { countMessItemsOnTheFloor, type GameState, isCyrusTryingToEatSomething, type PlayerRole } from "./game-state.ts";
 
 /**
  * Every sound effect the game can play. The client turns each cue into a short synthesized
@@ -80,11 +80,12 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
   if (nextGameState.booBooCount > previousGameState.booBooCount) {
     soundCues.push("booBoo");
   }
-  // "Uh-oh" the moment he reaches for something, so the parent hears it while there's still time.
-  if (previousCyrus.itemInCyrusHands === null && nextCyrus.itemInCyrusHands !== null) {
+  // "Uh-oh" the moment he reaches for something to eat, so the parent hears it while there's still time.
+  const wasTryingToEat = isCyrusTryingToEatSomething(previousCyrus.itemInCyrusHands);
+  if (!wasTryingToEat && isCyrusTryingToEatSomething(nextCyrus.itemInCyrusHands)) {
     soundCues.push("uhOh");
   } else if (
-    previousCyrus.itemInCyrusHands !== null &&
+    wasTryingToEat &&
     nextCyrus.itemInCyrusHands === null &&
     nextGameState.booBooCount === previousGameState.booBooCount
   ) {

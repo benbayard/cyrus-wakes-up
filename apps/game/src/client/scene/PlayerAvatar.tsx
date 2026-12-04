@@ -6,6 +6,7 @@ import { CyrusModel, type CyrusMood } from "../models/CyrusModel.tsx";
 import { type CharacterMotion, createCharacterMotion, easeTowards } from "../models/character-motion.ts";
 import { ParentModel } from "../models/ParentModel.tsx";
 import { useGameClientStore } from "../state/game-client-store.ts";
+import { HighlightOutline } from "./HighlightOutline.tsx";
 import { HeldLooseItem } from "./LooseItems.tsx";
 
 /**
@@ -79,7 +80,9 @@ export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(fun
       <TrackGroundSpeed characterMotion={characterMotion} />
       <group position={[0, 0, isCyrusBeingCarried ? -carriedCyrusForwardOffsetInMetres : 0]}>
         <TeeteringWhileWobbling>
-          <CyrusModel mood={cyrusMood} motion={characterMotion} isBeingCarried={isCyrusBeingCarried} />
+          <HighlightOutline highlightKey="character:cyrus">
+            <CyrusModel mood={cyrusMood} motion={characterMotion} isBeingCarried={isCyrusBeingCarried} />
+          </HighlightOutline>
           {cyrusHeldLooseItemIdentifier && (
             <HeldLooseItem
               looseItemIdentifier={cyrusHeldLooseItemIdentifier}
