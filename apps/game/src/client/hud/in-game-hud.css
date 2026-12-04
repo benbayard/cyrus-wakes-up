@@ -1,0 +1,72 @@
+/* Layout glue for the in-game HUD. The look comes from the UI system (src/client/ui). */
+
+.hud-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  font-family: var(--ui-font-text);
+  color: var(--ui-text);
+}
+
+.hud-layer button {
+  pointer-events: auto;
+}
+
+/* Cards that need the screen to themselves: the result, the menu, a lost connection. */
+.hud-dimmed-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(21 18 42 / 0.55);
+  pointer-events: auto;
+  z-index: 4;
+  padding: var(--ui-safe-top) var(--ui-safe-right) var(--ui-safe-bottom) var(--ui-safe-left);
+  box-sizing: border-box;
+}
+
+.hud-joining {
+  font: 600 16px / 1.2 var(--ui-font-display);
+  text-align: center;
+}
+
+.hud-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hud-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.hud-muted {
+  font: 500 12.5px / 1.35 var(--ui-font-text);
+  color: var(--ui-text-secondary);
+}
+
+.hud-menu-heading {
+  font: 700 22px / 1.1 var(--ui-font-display);
+}
+
+.hud-happenings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-happening-older {
+  display: none;
+}
+
+/* The role intro takes the whole screen (it covers the 3D room until the round starts). */
+.hud-full-screen {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  z-index: 4;
+}

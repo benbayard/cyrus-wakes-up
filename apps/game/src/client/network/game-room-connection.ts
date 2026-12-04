@@ -146,6 +146,20 @@ export function sendCyrusAbility(ability: CyrusAbility): void {
   }
 }
 
+/** Done with the role intro card; the round starts when both phones are ready. */
+export function sendReadyForRound(): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, { type: "readyForRound" });
+  }
+}
+
+/** "Leave game" from the in-game menu: the server ends the round as a loss for this phone. */
+export function sendLeaveGame(): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, { type: "leaveGame" });
+  }
+}
+
 export function sendRematchRequest(): void {
   if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
     sendToGameRoom(activeGameRoomConnection.socket, { type: "requestRematch" });
@@ -169,7 +183,13 @@ function handleGameRoomServerMessage(message: GameRoomServerMessage, myRole: Pla
     }
 
     case "gameRoomSnapshot": {
-      store.receiveSnapshot(message.gameState, message.playersInRoom, message.isPausedForReconnect, message.rolesWantingRematch);
+      store.receiveSnapshot(
+        message.gameState,
+        message.playersInRoom,
+        message.isPausedForReconnect,
+        message.rolesWantingRematch,
+        message.roleIntroduction,
+      );
       // While Cyrus is being carried, his phone doesn't steer: he goes wherever the parent goes.
       if (myRole === "cyrus" && message.gameState.cyrusStatus.isBeingCarried) {
         liveMovementState.localPlayerPosition = message.gameState.playerPositions.cyrus;

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useGameSoundEffects } from "./audio/GameSounds.tsx";
-import { GameHud } from "./hud/GameHud.tsx";
+import { InGameHud } from "./hud/InGameHud.tsx";
 import { listenToKeyboardMovement } from "./input/movement-input.ts";
 import { VirtualJoystick } from "./input/VirtualJoystick.tsx";
 import { connectToGameRoom } from "./network/game-room-connection.ts";
@@ -51,7 +51,7 @@ function InGameScreen(props: {
     <div className="in-game-screen">
       <GameScene myRole={myRole} />
       <VirtualJoystick />
-      <GameHud myRole={myRole} opponentNickname={opponentNickname} />
+      <InGameHud myRole={myRole} opponentNickname={opponentNickname} />
     </div>
   );
 }

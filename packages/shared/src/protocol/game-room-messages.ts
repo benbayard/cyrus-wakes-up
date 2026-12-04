@@ -53,6 +53,14 @@ export const gameRoomClientMessageSchema = z.discriminatedUnion("type", [
     ability: cyrusAbilitySchema,
   }),
   z.object({
+    /** Done with the role intro card (or this phone has seen it before); the round starts when both are ready. */
+    type: z.literal("readyForRound"),
+  }),
+  z.object({
+    /** Chose "Leave game" in the in-game menu: the round ends now, as a loss for whoever left. */
+    type: z.literal("leaveGame"),
+  }),
+  z.object({
     /** Tapped Rematch on the result card; the next round starts when both players have. */
     type: z.literal("requestRematch"),
   }),
@@ -93,6 +101,13 @@ export const gameRoomServerMessageSchema = z.discriminatedUnion("type", [
     isPausedForReconnect: z.boolean(),
     /** Roles that have tapped Rematch on the result card. */
     rolesWantingRematch: z.array(playerRoleSchema),
+    /** While both phones are on the role intro card: who's ready, and how long until it starts anyway. */
+    roleIntroduction: z
+      .object({
+        rolesReady: z.array(playerRoleSchema),
+        millisecondsUntilAutomaticStart: z.number().nonnegative(),
+      })
+      .nullable(),
   }),
   z.object({
     /** Relayed movement of the *other* player, between snapshots, for smooth motion. */

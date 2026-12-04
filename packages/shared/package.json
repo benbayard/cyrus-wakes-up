@@ -7,7 +7,8 @@
     "./game-rules": "./src/game-rules/index.ts",
     "./apartment": "./src/apartment/index.ts",
     "./random": "./src/random/index.ts",
-    "./test-bots": "./src/test-bots/index.ts"
+    "./test-bots": "./src/test-bots/index.ts",
+    "./hud-view": "./src/hud-view/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

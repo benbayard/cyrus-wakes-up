@@ -1,4 +1,5 @@
 import { type PointerEvent, useRef, useState } from "react";
+import { JoystickRing } from "../ui/index.ts";
 import { movementInput } from "./movement-input.ts";
 
 /**
@@ -53,11 +54,13 @@ export function VirtualJoystick() {
       onPointerCancel={releaseStick}
     >
       {stickCentrePosition ? (
-        <div className="joystick-base" style={{ left: stickCentrePosition.x, top: stickCentrePosition.y }}>
-          <div className="joystick-knob" style={{ transform: `translate(${stickKnobOffset.x}px, ${stickKnobOffset.y}px)` }} />
+        <div className="joystick-active-ring" style={{ left: stickCentrePosition.x, top: stickCentrePosition.y }}>
+          <JoystickRing isActive knobOffsetInPixels={stickKnobOffset} />
         </div>
       ) : (
-        <div className="joystick-hint">Drag here to move</div>
+        <div className="joystick-resting-ring">
+          <JoystickRing isActive={false} knobOffsetInPixels={{ x: 0, y: 0 }} />
+        </div>
       )}
     </div>
   );

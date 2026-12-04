@@ -211,6 +211,7 @@
 
 /* ---------------------------------------------------------------- logo, avatars, dots */
 .ui-logo {
+  font-size: var(--ui-logo-size, 68px);
   display: flex;
   flex-direction: column;
   gap: 0.09em;
@@ -608,6 +609,52 @@
   color: var(--ui-ink);
   font: 600 13px / 1 var(--ui-font-text);
   white-space: nowrap;
+}
+
+/*
+ * Short screens (a phone held sideways is only ~340–410px tall): the same components, tighter.
+ * Every menu still fits without scrolling on an iPhone in landscape.
+ */
+@media (max-height: 430px) {
+  .ui-menu-card {
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  .ui-field {
+    gap: 6px;
+  }
+
+  .ui-text-field {
+    height: 42px;
+    font-size: 16px;
+  }
+
+  .ui-segment {
+    height: 34px;
+  }
+
+  .ui-big-button {
+    height: 46px;
+    font-size: 17px;
+  }
+
+  .ui-quiet-button {
+    height: 40px;
+    font-size: 14px;
+  }
+
+  .ui-code-tile {
+    width: 54px;
+    height: 64px;
+    font-size: 38px;
+  }
+
+  .ui-result-header {
+    margin: -16px -16px 12px;
+    padding: 14px 16px;
+    border-radius: 20px 20px 0 0;
+  }
 }
 
 /* Keyboard focus: a gold ring on anything focusable (last, so it wins over each control's own styles). */

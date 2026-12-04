@@ -90,7 +90,7 @@ describe("matchmaking", () => {
 });
 
 describe("game room", () => {
-  it("starts the tidy-up rush once both matched phones join", async () => {
+  it("shows the role intro once both matched phones join, and starts the tidy-up rush when both are ready", async () => {
     const { parentMatch, cyrusMatch } = await matchTwoFakePhones();
     const parentRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(parentMatch.gameRoomIdentifier));
     const cyrusRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(cyrusMatch.gameRoomIdentifier));
@@ -99,6 +99,20 @@ describe("game room", () => {
     expect((await parentRoomPhone.waitForMessage("joinedGameRoom")).yourRole).toBe("parent");
     cyrusRoomPhone.send({ type: "joinGameRoom", reconnectToken: cyrusMatch.reconnectToken });
     expect((await cyrusRoomPhone.waitForMessage("joinedGameRoom")).yourRole).toBe("cyrus");
+
+    const introductionSnapshot = await cyrusRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.roleIntroduction !== null,
+    );
+    expect(introductionSnapshot.gameState.phase).toBe("waitingForPlayers");
+    expect(introductionSnapshot.roleIntroduction?.millisecondsUntilAutomaticStart).toBeGreaterThan(0);
+
+    parentRoomPhone.send({ type: "readyForRound" });
+    await cyrusRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.roleIntroduction?.rolesReady.includes("parent") === true,
+    );
+    cyrusRoomPhone.send({ type: "readyForRound" });
 
     const tidyUpSnapshot = await cyrusRoomPhone.waitForMessage(
       "gameRoomSnapshot",
@@ -114,6 +128,7 @@ describe("game room", () => {
     const cyrusRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(cyrusMatch.gameRoomIdentifier));
     parentRoomPhone.send({ type: "joinGameRoom", reconnectToken: parentMatch.reconnectToken });
     cyrusRoomPhone.send({ type: "joinGameRoom", reconnectToken: cyrusMatch.reconnectToken });
+    await sayBothPhonesAreReady(parentRoomPhone, cyrusRoomPhone);
     await cyrusRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.gameState.phase === "tidyUpRush");
 
     const parentStep = { x: roleStartingPositions.parent.x + 0.1, z: roleStartingPositions.parent.z };
@@ -133,6 +148,16 @@ describe("game room", () => {
   });
 });
 
+/** Waits for the role intro, then taps "ready" on both phones (as phones that have seen it before do). */
+async function sayBothPhonesAreReady(
+  firstPhone: Awaited<ReturnType<typeof connectFakePhoneToGameRoom>>,
+  secondPhone: Awaited<ReturnType<typeof connectFakePhoneToGameRoom>>,
+) {
+  await firstPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.roleIntroduction !== null);
+  firstPhone.send({ type: "readyForRound" });
+  secondPhone.send({ type: "readyForRound" });
+}
+
 /** Matches two fake phones and joins both to their game room, waiting for the tidy-up rush to begin. */
 async function startMatchInGameRoom() {
   const { parentMatch, cyrusMatch } = await matchTwoFakePhones();
@@ -140,6 +165,7 @@ async function startMatchInGameRoom() {
   const cyrusRoomPhone = rememberToClose(await connectFakePhoneToGameRoom(cyrusMatch.gameRoomIdentifier));
   parentRoomPhone.send({ type: "joinGameRoom", reconnectToken: parentMatch.reconnectToken });
   cyrusRoomPhone.send({ type: "joinGameRoom", reconnectToken: cyrusMatch.reconnectToken });
+  await sayBothPhonesAreReady(parentRoomPhone, cyrusRoomPhone);
   const tidyUpSnapshot = await parentRoomPhone.waitForMessage(
     "gameRoomSnapshot",
     (snapshot) => snapshot.gameState.phase === "tidyUpRush",
@@ -202,11 +228,25 @@ describe("interactions through the game room", () => {
 
     expect((await parentRoomPhone.waitForMessage("rematchStarting")).yourRole).toBe("cyrus");
     expect((await cyrusRoomPhone.waitForMessage("rematchStarting")).yourRole).toBe("parent");
+    await sayBothPhonesAreReady(parentRoomPhone, cyrusRoomPhone);
     const freshSnapshot = await parentRoomPhone.waitForMessage(
       "gameRoomSnapshot",
       (snapshot) => snapshot.gameState.phase === "tidyUpRush" && snapshot.gameState.booBooCount === 0,
     );
     expect(freshSnapshot.rolesWantingRematch).toEqual([]);
+  });
+});
+
+describe("leaving from the in-game menu", () => {
+  it("ends the round at once as a win for the other player", async () => {
+    const { cyrusRoomPhone } = await startMatchInGameRoom();
+    cyrusRoomPhone.send({ type: "leaveGame" });
+    const finishedSnapshot = await cyrusRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.phase === "finished",
+    );
+    expect(finishedSnapshot.gameState.winningRole).toBe("parent");
+    expect(finishedSnapshot.gameState.roundEndReason).toBe("cyrusLeftTheGame");
   });
 });
 

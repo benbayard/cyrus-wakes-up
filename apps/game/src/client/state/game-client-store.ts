@@ -31,6 +31,11 @@ export interface GameClientState {
   readonly latestPlayersInRoom: readonly PlayerInRoom[];
   readonly isPausedForReconnect: boolean;
   readonly rolesWantingRematch: readonly PlayerRole[];
+  /** While the role intro card is up: who's ready, and when (on this phone's clock) it starts anyway. */
+  readonly roleIntroduction: {
+    readonly rolesReady: readonly PlayerRole[];
+    readonly automaticStartAtLocalMilliseconds: number;
+  } | null;
   readonly roundTripLatencyInMilliseconds: number | null;
   readonly visibleErrorMessage: string | null;
 
@@ -42,6 +47,7 @@ export interface GameClientState {
     playersInRoom: readonly PlayerInRoom[],
     isPausedForReconnect: boolean,
     rolesWantingRematch: readonly PlayerRole[],
+    roleIntroduction: { readonly rolesReady: readonly PlayerRole[]; readonly millisecondsUntilAutomaticStart: number } | null,
   ): void;
   setRoundTripLatency(roundTripLatencyInMilliseconds: number): void;
   showError(errorMessage: string | null): void;
@@ -67,6 +73,7 @@ export const useGameClientStore = create<GameClientState>()((setState) => ({
   latestPlayersInRoom: [],
   isPausedForReconnect: false,
   rolesWantingRematch: [],
+  roleIntroduction: null,
   roundTripLatencyInMilliseconds: null,
   visibleErrorMessage: null,
 
@@ -80,8 +87,19 @@ export const useGameClientStore = create<GameClientState>()((setState) => ({
     setState({ nickname });
   },
   setRolePreference: (rolePreference) => setState({ rolePreference }),
-  receiveSnapshot: (latestGameState, latestPlayersInRoom, isPausedForReconnect, rolesWantingRematch) =>
-    setState({ latestGameState, latestPlayersInRoom, isPausedForReconnect, rolesWantingRematch }),
+  receiveSnapshot: (latestGameState, latestPlayersInRoom, isPausedForReconnect, rolesWantingRematch, roleIntroduction) =>
+    setState({
+      latestGameState,
+      latestPlayersInRoom,
+      isPausedForReconnect,
+      rolesWantingRematch,
+      roleIntroduction: roleIntroduction
+        ? {
+            rolesReady: roleIntroduction.rolesReady,
+            automaticStartAtLocalMilliseconds: performance.now() + roleIntroduction.millisecondsUntilAutomaticStart,
+          }
+        : null,
+    }),
   setRoundTripLatency: (roundTripLatencyInMilliseconds) => setState({ roundTripLatencyInMilliseconds }),
   showError: (visibleErrorMessage) => setState({ visibleErrorMessage }),
   returnToHome: () =>
@@ -90,6 +108,7 @@ export const useGameClientStore = create<GameClientState>()((setState) => ({
       latestGameState: null,
       latestPlayersInRoom: [],
       isPausedForReconnect: false,
+      roleIntroduction: null,
     }),
 }));
 

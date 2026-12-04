@@ -22,6 +22,8 @@ export const gameTuning = {
 
   /** A dropped phone pauses the round for this long before the other player wins by forfeit. */
   reconnectGracePeriodInMilliseconds: 30_000,
+  /** The role intro card before a round: starts when both phones are ready, or after this long anyway. */
+  roleIntroductionMaximumDurationInMilliseconds: 8_000,
 
   /** Base walking speeds in metres per second, before the parent's morale multiplier. */
   parentBaseWalkingSpeedInMetresPerSecond: 2.4,

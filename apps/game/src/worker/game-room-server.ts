@@ -70,6 +70,15 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
   private clockIntervalHandle: ReturnType<typeof setInterval> | null = null;
   private lastClockTickAtMilliseconds = 0;
   private rolesWantingRematch = new Set<PlayerRole>();
+  /**
+   * The role intro card shown before each round. Phones that have seen the card for their role
+   * before send "ready" straight away, so in practice it only waits on first-timers.
+   */
+  private roleIntroduction: {
+    readonly startedAtMilliseconds: number;
+    readonly rolesReady: Set<PlayerRole>;
+    readonly automaticStartTimeoutHandle: ReturnType<typeof setTimeout>;
+  } | null = null;
 
   override async onStart(): Promise<void> {
     const storedRegistrations = await this.ctx.storage.get<MatchedPlayerRegistration[]>(matchedPlayersStorageKey);
@@ -229,6 +238,29 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         return;
       }
 
+      case "readyForRound": {
+        const seat = this.getSeatForConnection(connection);
+        if (!seat) {
+          return;
+        }
+        this.markRoleReadyForRound(seat.role);
+        this.broadcastSnapshot();
+        return;
+      }
+
+      case "leaveGame": {
+        const seat = this.getSeatForConnection(connection);
+        if (!seat) {
+          return;
+        }
+        const stateBeforeLeaving = this.gameState;
+        this.gameState = forfeitRound(this.gameState, seat.role, "leftTheGame");
+        if (this.gameState !== stateBeforeLeaving) {
+          this.broadcastSnapshot();
+        }
+        return;
+      }
+
       case "requestRematch": {
         const seat = this.getSeatForConnection(connection);
         if (!seat || this.gameState.phase !== "finished") {
@@ -281,10 +313,44 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
     }
   }
 
+  /** Once both phones are here, show the role intro (the round itself starts when both are ready). */
   private startRoundIfBothPlayersArePresent(): void {
     const everySeatIsConnected =
       this.seatsByRole.size === 2 && [...this.seatsByRole.values()].every((seat) => seat.connectionIdentifier !== null);
-    if (!everySeatIsConnected || this.gameState.phase !== "waitingForPlayers") {
+    if (!everySeatIsConnected || this.gameState.phase !== "waitingForPlayers" || this.roleIntroduction) {
+      return;
+    }
+    this.beginRoleIntroduction();
+  }
+
+  private beginRoleIntroduction(): void {
+    this.roleIntroduction = {
+      startedAtMilliseconds: Date.now(),
+      rolesReady: new Set(),
+      automaticStartTimeoutHandle: setTimeout(() => {
+        this.startRoundNow();
+        this.broadcastSnapshot();
+      }, gameTuning.roleIntroductionMaximumDurationInMilliseconds),
+    };
+  }
+
+  private markRoleReadyForRound(role: PlayerRole): void {
+    if (!this.roleIntroduction) {
+      return;
+    }
+    this.roleIntroduction.rolesReady.add(role);
+    if (this.roleIntroduction.rolesReady.size === 2) {
+      this.startRoundNow();
+    }
+  }
+
+  /** Ends the intro (if any) and starts the tidy-up rush and the 10 Hz clock. */
+  private startRoundNow(): void {
+    if (this.roleIntroduction) {
+      clearTimeout(this.roleIntroduction.automaticStartTimeoutHandle);
+      this.roleIntroduction = null;
+    }
+    if (this.gameState.phase !== "waitingForPlayers") {
       return;
     }
     this.gameState = startRound(this.gameState);
@@ -343,7 +409,8 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
       this.seatsByRole.set(seat.role, seat);
     }
     this.rolesWantingRematch.clear();
-    this.gameState = startRound(createInitialGameState({ randomSeed: Date.now() }));
+    // A fresh apartment, then the intro again (each phone now has the other role).
+    this.gameState = createInitialGameState({ randomSeed: Date.now() });
     for (const seat of this.seatsByRole.values()) {
       const connection = seat.connectionIdentifier
         ? this.getConnection<ConnectionSeatState>(seat.connectionIdentifier)
@@ -353,8 +420,7 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         sendGameRoomMessageToConnection(connection, { type: "rematchStarting", yourRole: seat.role });
       }
     }
-    this.lastClockTickAtMilliseconds = Date.now();
-    this.clockIntervalHandle ??= setInterval(() => this.advanceOneClockTick(), gameTuning.serverTickIntervalInMilliseconds);
+    this.beginRoleIntroduction();
     this.broadcastSnapshot();
   }
 
@@ -374,6 +440,16 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         isRoundInProgress(this.gameState) &&
         [...this.seatsByRole.values()].some((seat) => seat.disconnectedSinceMilliseconds !== null),
       rolesWantingRematch: [...this.rolesWantingRematch],
+      roleIntroduction: this.roleIntroduction
+        ? {
+            rolesReady: [...this.roleIntroduction.rolesReady],
+            millisecondsUntilAutomaticStart: Math.max(
+              0,
+              gameTuning.roleIntroductionMaximumDurationInMilliseconds -
+                (Date.now() - this.roleIntroduction.startedAtMilliseconds),
+            ),
+          }
+        : null,
     });
   }
 

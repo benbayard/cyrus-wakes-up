@@ -1,3 +1,4 @@
+import type { HudIconName } from "@cyrus/shared/hud-view";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
@@ -5,43 +6,7 @@ import type { CSSProperties, ReactNode } from "react";
  * Hand-drawn (no icon library) so baby-specific icons — pacifier, squeaky duck, high chair,
  * stinky diaper — sit in the same style as the everyday ones.
  */
-export type IconName =
-  | "keypad"
-  | "moon"
-  | "menu"
-  | "volume"
-  | "heart"
-  | "bandage"
-  | "hands"
-  | "lock"
-  | "coffee"
-  | "pacifier"
-  | "duck"
-  | "chair"
-  | "playpen"
-  | "bottle"
-  | "carrot"
-  | "plate"
-  | "trash"
-  | "phone"
-  | "tear"
-  | "stink"
-  | "bolt"
-  | "wriggle"
-  | "crayon"
-  | "parent"
-  | "baby"
-  | "alert"
-  | "climb"
-  | "timer"
-  | "users"
-  | "arrow-right"
-  | "swap"
-  | "wifi-off"
-  | "sparkle"
-  | "check"
-  | "door"
-  | "broom";
+export type IconName = HudIconName;
 
 const iconShapes: Record<IconName, ReactNode> = {
   keypad: (

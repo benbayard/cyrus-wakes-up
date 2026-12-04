@@ -42,6 +42,17 @@ const driver = {
   pressContextButton: (phonePage: Page) => phonePage.evaluate(() => window.__cyrusTestDriver!.pressContextButton()),
 };
 
+/**
+ * Each fresh phone sees the role intro card first; tap "I'm ready" on it. The round also starts
+ * by itself after a few seconds, so on a slow machine the card may already be gone; that's fine.
+ */
+async function tapReadyOnRoleIntro(phonePage: Page) {
+  await phonePage
+    .getByTestId("ready-button")
+    .click({ timeout: 6_000 })
+    .catch(() => {});
+}
+
 /** Walks a phone's player to a spot (steering happens inside the page; see the test driver). */
 async function walkTo(phonePage: Page, destination: { x: number; z: number }, closeEnoughInMetres = 0.4) {
   const hasArrived = await phonePage.evaluate(
@@ -58,14 +69,17 @@ test("two phones get matched, see each other move, and the parent tidies up", as
   await parentPhone.getByTestId("play-button").click();
   await expect(parentPhone.getByTestId("waiting-for-match")).toBeVisible();
   await cyrusPhone.getByTestId("play-button").click();
+  await tapReadyOnRoleIntro(parentPhone);
+  await tapReadyOnRoleIntro(cyrusPhone);
 
   // Both phones land in the game during the 30-second tidy-up rush.
   for (const phonePage of [parentPhone, cyrusPhone]) {
     await expect(phonePage.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "tidyUpRush");
-    await expect(phonePage.getByTestId("clock-banner")).toContainText("Cyrus is napping.");
   }
-  await expect(parentPhone.getByText("You are the Parent")).toBeVisible();
-  await expect(cyrusPhone.getByText("You are Cyrus")).toBeVisible();
+  await expect(parentPhone.getByTestId("clock-banner")).toContainText("Cyrus is napping");
+  await expect(cyrusPhone.getByTestId("clock-banner")).toContainText("You're napping");
+  await expect(parentPhone.getByTestId("player-card")).toContainText("Parent vs Cyrus bot");
+  await expect(cyrusPhone.getByTestId("player-card")).toContainText("Cyrus vs Parent bot");
 
   // The parent walks right for a second; Cyrus's phone should see it happen.
   const parentStartX = (await driver.getLocalPlayerPosition(parentPhone)).x;
@@ -93,7 +107,7 @@ test("two phones get matched, see each other move, and the parent tidies up", as
       Math.hypot(second.position.x - parentPosition.x, second.position.z - parentPosition.z),
   )[0]!;
   await walkTo(parentPhone, nearestClutterItem.position);
-  await expect(parentPhone.getByTestId("context-button")).toContainText("Put this away");
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Put away");
   const [interactionAboutToBePressed] = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getAvailableInteractions());
   expect(interactionAboutToBePressed?.action).toBe("putClutterAway");
   // Keyboard players press E for the context button.
@@ -121,21 +135,23 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
   await parentPhone.getByTestId("play-button").click();
   await expect(parentPhone.getByTestId("waiting-for-match")).toBeVisible();
   await cyrusPhone.getByTestId("play-button").click();
+  await tapReadyOnRoleIntro(parentPhone);
+  await tapReadyOnRoleIntro(cyrusPhone);
 
   // Cyrus's ability buttons are there (greyed out) while he naps, and light up once he's awake.
   await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "tidyUpRush", { timeout: 15_000 });
-  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Still napping");
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Napping");
   await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "cyrusAwake", { timeout: 45_000 });
   await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Cry");
 
   await cyrusPhone.keyboard.press("Space");
   await expect(parentPhone.getByTestId("crying-alert")).toBeVisible();
-  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Already crying");
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Crying");
 
   // The parent walks over and holds E until Cyrus calms down.
   const cyrusPosition = await driver.getLocalPlayerPosition(cyrusPhone);
   await walkTo(parentPhone, cyrusPosition, 0.6);
-  await expect(parentPhone.getByTestId("context-button")).toContainText("Hold to soothe");
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Soothe");
   await parentPhone.keyboard.down("KeyE");
   await expect(parentPhone.getByTestId("crying-alert")).toBeHidden({ timeout: 5_000 });
   await parentPhone.keyboard.up("KeyE");

@@ -1,5 +1,5 @@
 import type { PlayerRole } from "@cyrus/shared/game-rules";
-import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
+import { type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent, useSyncExternalStore } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
 import "./hud-components.css";
 
@@ -256,6 +256,20 @@ export function TaskTicket({
  * The chore column: at most two tickets, oldest first, so it never reaches the action arc.
  * Any more show as a "+N" badge beside them. Cyrus's phone labels the column (the chores aren't his).
  */
+/** Matches the CSS breakpoint for short screens (phones held sideways in a browser). */
+const shortScreenMediaQuery = "(max-height: 400px)";
+
+function subscribeToShortScreenChanges(onChange: () => void): () => void {
+  const mediaQueryList = window.matchMedia(shortScreenMediaQuery);
+  mediaQueryList.addEventListener("change", onChange);
+  return () => mediaQueryList.removeEventListener("change", onChange);
+}
+
+/** True on short screens, where the chore column only has room for one ticket. */
+export function useIsShortScreen(): boolean {
+  return useSyncExternalStore(subscribeToShortScreenChanges, () => window.matchMedia(shortScreenMediaQuery).matches);
+}
+
 export function TicketColumn({
   tickets,
   heading,
@@ -263,10 +277,11 @@ export function TicketColumn({
   readonly tickets: readonly { readonly ticketKey: string | number; readonly ticket: ReactNode }[];
   readonly heading?: string;
 }) {
-  const hiddenTicketCount = Math.max(0, tickets.length - 2);
+  const maximumVisibleTickets = useIsShortScreen() ? 1 : 2;
+  const hiddenTicketCount = Math.max(0, tickets.length - maximumVisibleTickets);
   return (
     <div className="ui-ticket-column" data-testid="ticket-column">
-      {tickets.slice(0, 2).map(({ ticketKey, ticket }) => (
+      {tickets.slice(0, maximumVisibleTickets).map(({ ticketKey, ticket }) => (
         <div key={ticketKey}>{ticket}</div>
       ))}
       {hiddenTicketCount > 0 && <div className="ui-ticket-column-more">+{hiddenTicketCount}</div>}
@@ -354,6 +369,7 @@ export function ActionButton({
   icon,
   label,
   state,
+  isHoldAction = false,
   keyboardKey,
   testIdentifier,
   onPressStart,
@@ -363,6 +379,8 @@ export function ActionButton({
   readonly icon: IconName;
   readonly label: string;
   readonly state: ActionButtonState;
+  /** Hold-to-fill actions get a small "Hold" tag so players don't just tap. */
+  readonly isHoldAction?: boolean;
   readonly keyboardKey?: string;
   readonly testIdentifier?: string;
   readonly onPressStart?: () => void;
@@ -382,7 +400,8 @@ export function ActionButton({
       onPointerUp={() => onPressEnd?.()}
       onPointerCancel={() => onPressEnd?.()}
     >
-      <Icon name={icon} size={32} strokeWidth={2.3} />
+      {isHoldAction && <span className="ui-action-button-hold-tag">Hold</span>}
+      <Icon name={icon} size={isHoldAction ? 28 : 32} strokeWidth={2.3} />
       <span className="ui-action-button-label">{label}</span>
       {keyboardKey && <kbd className="ui-keyboard-hint ui-keyboard-hint-side">{keyboardKey}</kbd>}
     </button>

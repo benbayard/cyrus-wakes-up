@@ -1,13 +1,7 @@
 import { detectSoundCues, type PlayerRole } from "@cyrus/shared/game-rules";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useGameClientStore } from "../state/game-client-store.ts";
-import {
-  getIsSoundMuted,
-  playSoundCue,
-  setIsSoundMuted,
-  subscribeToMuteChanges,
-  unlockAudioOnFirstInteraction,
-} from "./sound-effects.ts";
+import { playSoundCue, unlockAudioOnFirstInteraction } from "./sound-effects.ts";
 
 /**
  * Plays the game's sound effects for as long as the in-game screen is showing: every new
@@ -30,22 +24,5 @@ export function useGameSoundEffects(myRole: PlayerRole): void {
         }
       }),
     [myRole],
-  );
-}
-
-/** The 🔊 / 🔇 toggle in the corner; the choice is remembered on this phone. */
-export function MuteToggleButton() {
-  const isSoundMuted = useSyncExternalStore(subscribeToMuteChanges, getIsSoundMuted);
-  return (
-    <button
-      type="button"
-      className="mute-toggle-button"
-      data-testid="mute-toggle-button"
-      aria-label={isSoundMuted ? "Turn sound on" : "Turn sound off"}
-      aria-pressed={isSoundMuted}
-      onClick={() => setIsSoundMuted(!isSoundMuted)}
-    >
-      {isSoundMuted ? "🔇" : "🔊"}
-    </button>
   );
 }

@@ -1,5 +1,5 @@
 import type { PlayerRole } from "@cyrus/shared/game-rules";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
 import "./menu-components.css";
 
@@ -194,9 +194,11 @@ export function DividerWithText({ text }: { readonly text: string }) {
 }
 
 /** The wordmark: a gold "A 1st birthday game" tag, "Cyrus" big in tangerine, "wakes up" under it. */
-export function LogoLockup({ scale = 1 }: { readonly scale?: number }) {
+export function LogoLockup({ scale }: { readonly scale?: number }) {
+  // Size comes from --ui-logo-size (68px by default), so a screen's CSS can resize it too.
+  const sizeStyle = scale === undefined ? undefined : ({ "--ui-logo-size": `${scale * 68}px` } as CSSProperties);
   return (
-    <div className="ui-logo" style={{ fontSize: `${scale * 68}px` }}>
+    <div className="ui-logo" style={sizeStyle}>
       <span className="ui-logo-tag">A 1st birthday game</span>
       <span className="ui-logo-name">Cyrus</span>
       <span className="ui-logo-subtitle">wakes up</span>

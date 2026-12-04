@@ -713,6 +713,15 @@
   max-width: 84px;
 }
 
+.ui-action-button-hold-tag {
+  font: 700 9.5px / 1 var(--ui-font-text);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgb(21 18 42 / 0.18);
+}
+
 .ui-action-button-emergency {
   --ui-action-colour: var(--ui-danger-coral);
   box-shadow:
@@ -843,6 +852,33 @@
   from {
     opacity: 0;
     transform: scale(0.92);
+  }
+}
+
+/*
+ * Short screens (a phone sideways in a browser is often only ~340px tall): the arc shrinks a
+ * little, alert details stay on one line, and the stick's ring gets smaller, so the left
+ * column, the chores and the arc never collide. TicketColumn also shows one ticket instead of two.
+ */
+@media (max-height: 400px) {
+  .ui-action-arc {
+    transform: scale(0.86);
+    transform-origin: bottom right;
+  }
+
+  .ui-alert-detail {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ui-joystick-ring {
+    width: 96px;
+    height: 96px;
+  }
+
+  .ui-joystick-hint {
+    display: none;
   }
 }
 

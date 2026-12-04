@@ -64,6 +64,8 @@ export const gameStateSchema = z.object({
       "parentMoraleRanOut",
       "parentForfeitedByDisconnecting",
       "cyrusForfeitedByDisconnecting",
+      "parentLeftTheGame",
+      "cyrusLeftTheGame",
     ])
     .nullable(),
   randomSeed: z.number(),
@@ -132,6 +134,7 @@ export const gameStateSchema = z.object({
     )
     .readonly(),
   nextTicketNumber: z.number().int().positive(),
+  completedTicketCount: z.number().int().nonnegative(),
   millisecondsUntilNextTicket: z.number(),
   randomNumberGeneratorState: z.number().int().nonnegative(),
 }) satisfies z.ZodType<GameState>;

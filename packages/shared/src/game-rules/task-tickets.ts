@@ -313,6 +313,7 @@ export function completeTaskStep(gameState: GameState, ticketNumber: number): Ga
     {
       ...gameState,
       taskTickets: gameState.taskTickets.filter((openTicket) => openTicket.ticketNumber !== ticketNumber),
+      completedTicketCount: gameState.completedTicketCount + 1,
       parentStatus: { ...gameState.parentStatus, powerUpSlots },
     },
     gameTuning.parentMoraleGainedForFinishingTicket,

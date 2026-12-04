@@ -9,7 +9,8 @@ const barHeightInMetres = 0.13;
 const borderThicknessInMetres = 0.035;
 /** How far above the character's feet (or above Cyrus's drawn height) the bar floats. */
 const barHeightAboveCharacterInMetres: Record<PlayerRole, number> = { parent: 2.15, cyrus: 1.05 };
-const barFillColorByRole: Record<PlayerRole, string> = { parent: "#5bd47a", cyrus: "#ff9a3c" };
+/** The role colours from the UI system's tokens (parent sky, Cyrus tangerine). */
+const barFillColorByRole: Record<PlayerRole, string> = { parent: "#5aa9f2", cyrus: "#ff9b3f" };
 /**
  * The server only sends snapshots 10 times a second, so between snapshots we keep the parent's
  * hold bar creeping forward at real time. We stop extrapolating a little after the last snapshot,
@@ -92,11 +93,11 @@ export function ProgressBarAboveCharacter({
     <group ref={barGroupRef} visible={false}>
       <mesh renderOrder={1000}>
         <planeGeometry args={[barWidthInMetres + borderThicknessInMetres * 2, barHeightInMetres + borderThicknessInMetres * 2]} />
-        <meshBasicMaterial color="#ffffff" depthTest={false} depthWrite={false} transparent toneMapped={false} />
+        <meshBasicMaterial color="#15122a" depthTest={false} depthWrite={false} transparent toneMapped={false} />
       </mesh>
       <mesh renderOrder={1001}>
         <planeGeometry args={[barWidthInMetres, barHeightInMetres]} />
-        <meshBasicMaterial color="#2b2340" depthTest={false} depthWrite={false} transparent toneMapped={false} />
+        <meshBasicMaterial color="#2a2450" depthTest={false} depthWrite={false} transparent toneMapped={false} />
       </mesh>
       <mesh ref={fillMeshRef} renderOrder={1002}>
         <planeGeometry args={[barWidthInMetres, barHeightInMetres]} />

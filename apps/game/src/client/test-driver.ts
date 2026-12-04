@@ -1,7 +1,7 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
 import { getInteractiveObjectDefinition } from "@cyrus/shared/apartment";
 import { type AvailableInteraction, type GameState, getNextStepOfTicket } from "@cyrus/shared/game-rules";
-import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/ActionBar.tsx";
+import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/this-phone-state.ts";
 import { movementInput } from "./input/movement-input.ts";
 import { type ClientScreen, liveMovementState, useGameClientStore } from "./state/game-client-store.ts";
 

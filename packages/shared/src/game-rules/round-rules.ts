@@ -255,15 +255,19 @@ export function changeParentMorale(gameState: GameState, moraleChange: number): 
 }
 
 /** A player stayed disconnected past the grace period; the other player wins. */
-export function forfeitRound(gameState: GameState, forfeitingRole: PlayerRole): GameState {
+export function forfeitRound(
+  gameState: GameState,
+  forfeitingRole: PlayerRole,
+  howTheyLeft: "disconnected" | "leftTheGame" = "disconnected",
+): GameState {
   if (!isRoundInProgress(gameState)) {
     return gameState;
   }
-  return endRound(
-    gameState,
-    getOpposingRole(forfeitingRole),
-    forfeitingRole === "parent" ? "parentForfeitedByDisconnecting" : "cyrusForfeitedByDisconnecting",
-  );
+  const roundEndReasons = {
+    disconnected: { parent: "parentForfeitedByDisconnecting", cyrus: "cyrusForfeitedByDisconnecting" },
+    leftTheGame: { parent: "parentLeftTheGame", cyrus: "cyrusLeftTheGame" },
+  } as const;
+  return endRound(gameState, getOpposingRole(forfeitingRole), roundEndReasons[howTheyLeft][forfeitingRole]);
 }
 
 /** The parent puts one piece of starting clutter away (tidy-up rush or later). */

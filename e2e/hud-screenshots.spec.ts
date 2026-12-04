@@ -34,6 +34,17 @@ test("HUD screenshots on landscape phones", async ({ browser }) => {
   await expect(parent.phonePage.getByTestId("waiting-for-match")).toBeVisible();
   await parent.phonePage.screenshot({ path: `${screenshotFolder}/0-waiting.png` });
   await cyrus.phonePage.getByTestId("play-button").click();
+  await expect(parent.phonePage.getByTestId("role-intro")).toBeVisible({ timeout: 15_000 });
+  await parent.phonePage.waitForTimeout(600);
+  await parent.phonePage.screenshot({ path: `${screenshotFolder}/0-role-intro-parent.png` });
+  await cyrus.phonePage.screenshot({ path: `${screenshotFolder}/0-role-intro-cyrus.png` });
+  // The round also starts by itself after a few seconds, so a missed tap is fine.
+  for (const phonePage of [parent.phonePage, cyrus.phonePage]) {
+    await phonePage
+      .getByTestId("ready-button")
+      .click({ timeout: 6_000 })
+      .catch(() => {});
+  }
 
   await expect(cyrus.phonePage.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "tidyUpRush", {
     timeout: 20_000,

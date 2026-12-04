@@ -44,6 +44,7 @@ describe("message parsing", () => {
       playersInRoom: [],
       isPausedForReconnect: false,
       rolesWantingRematch: [],
+      roleIntroduction: { rolesReady: ["parent"], millisecondsUntilAutomaticStart: 4_200 },
     };
     const parseResult = parseIncomingMessage(gameRoomServerMessageSchema, encodeOutgoingMessage(snapshotMessage));
     expect(parseResult).toEqual({ wasParsedSuccessfully: true, message: snapshotMessage });

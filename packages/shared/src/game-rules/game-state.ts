@@ -21,7 +21,9 @@ export type RoundEndReason =
   | "tooManyBooBoos"
   | "parentMoraleRanOut"
   | "parentForfeitedByDisconnecting"
-  | "cyrusForfeitedByDisconnecting";
+  | "cyrusForfeitedByDisconnecting"
+  | "parentLeftTheGame"
+  | "cyrusLeftTheGame";
 
 export interface ClutterItem {
   readonly clutterItemIdentifier: string;
@@ -157,6 +159,8 @@ export interface GameState {
   /** Open order tickets, oldest first (at most 3). */
   readonly taskTickets: readonly TaskTicket[];
   readonly nextTicketNumber: number;
+  /** Tickets finished on time this round (shown on the result card). */
+  readonly completedTicketCount: number;
   readonly millisecondsUntilNextTicket: number;
   /** Seeded random generator state for tickets and rewards, kept in the state so rounds replay exactly. */
   readonly randomNumberGeneratorState: number;
@@ -234,6 +238,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     recentHappenings: [],
     taskTickets: [],
     nextTicketNumber: 1,
+    completedTicketCount: 0,
     millisecondsUntilNextTicket: gameTuning.firstTaskTicketDelayInMilliseconds,
     // Offset from the clutter seed so tickets don't repeat the clutter's random sequence.
     randomNumberGeneratorState: (options.randomSeed ^ 0x9e3779b9) >>> 0,
