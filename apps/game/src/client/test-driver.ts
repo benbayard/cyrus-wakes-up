@@ -1,5 +1,11 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
-import { getInteractiveObjectDefinition } from "@cyrus/shared/apartment";
+import {
+  apartmentOuterBounds,
+  getBlockingFootprints,
+  getInteractiveObjectDefinition,
+  getLooseItemDefinition,
+  isPositionInsideFootprint,
+} from "@cyrus/shared/apartment";
 import { type AvailableInteraction, type GameState, getNextStepOfTicket } from "@cyrus/shared/game-rules";
 import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/this-phone-state.ts";
 import { movementInput } from "./input/movement-input.ts";
@@ -26,6 +32,8 @@ export interface CyrusTestDriver {
    * of that step's station to walk to (null when there's no ticket).
    */
   getOldestTicketNextStep(): { ticketNumber: number; completedStepCount: number; standingSpot: FloorPosition } | null;
+  /** A spot on open floor beside the home of whatever the parent is carrying (null when their hands are empty). */
+  getCarriedItemHomeStandingSpot(): FloorPosition | null;
   /**
    * Steers this phone's player to a spot with the virtual stick, running inside the page so it
    * reacts every 30 ms instead of waiting on a test-runner round trip. Resolves true when it
@@ -80,6 +88,41 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
         z: station.footprint.centre.z + station.footprint.depthAlongZ / 2 + 0.45,
       };
       return { ticketNumber: oldestTicket.ticketNumber, completedStepCount: oldestTicket.completedStepCount, standingSpot };
+    },
+    getCarriedItemHomeStandingSpot: () => {
+      const carriedLooseItemIdentifier =
+        useGameClientStore.getState().latestGameState?.parentStatus.carriedLooseItemIdentifier ?? null;
+      const homeIdentifier = carriedLooseItemIdentifier
+        ? getLooseItemDefinition(carriedLooseItemIdentifier)?.homeIdentifier
+        : undefined;
+      const homeObject = homeIdentifier ? getInteractiveObjectDefinition(homeIdentifier) : undefined;
+      if (!homeObject || !("footprint" in homeObject)) {
+        return null;
+      }
+      // Homes stand against different walls, so try all four sides and keep the open one nearest the player.
+      const { centre, widthAlongX, depthAlongZ } = homeObject.footprint;
+      const gapInMetres = 0.45;
+      const blockingFootprints = getBlockingFootprints({ exceptClimbableIdentifier: null });
+      const playerPosition = liveMovementState.localPlayerPosition;
+      const openSpots = [
+        { x: centre.x, z: centre.z + depthAlongZ / 2 + gapInMetres },
+        { x: centre.x, z: centre.z - depthAlongZ / 2 - gapInMetres },
+        { x: centre.x + widthAlongX / 2 + gapInMetres, z: centre.z },
+        { x: centre.x - widthAlongX / 2 - gapInMetres, z: centre.z },
+      ].filter(
+        (candidateSpot) =>
+          candidateSpot.x > apartmentOuterBounds.minimumCorner.x + 0.25 &&
+          candidateSpot.x < apartmentOuterBounds.maximumCorner.x - 0.25 &&
+          candidateSpot.z > apartmentOuterBounds.minimumCorner.z + 0.25 &&
+          candidateSpot.z < apartmentOuterBounds.maximumCorner.z - 0.25 &&
+          !blockingFootprints.some((footprint) => isPositionInsideFootprint(candidateSpot, footprint, 0.25)),
+      );
+      openSpots.sort(
+        (firstSpot, secondSpot) =>
+          Math.hypot(firstSpot.x - playerPosition.x, firstSpot.z - playerPosition.z) -
+          Math.hypot(secondSpot.x - playerPosition.x, secondSpot.z - playerPosition.z),
+      );
+      return openSpots[0] ?? null;
     },
     walkTo: (destination, closeEnoughInMetres, timeoutInMilliseconds) =>
       new Promise<boolean>((resolveWalk) => {

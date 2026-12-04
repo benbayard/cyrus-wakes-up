@@ -3,9 +3,9 @@ import {
   describeAlerts,
   describeCenterBanner,
   describeLatestHappening,
-  describeMorale,
   describeNapClock,
   describeRoundResult,
+  describeSanity,
   describeTickets,
 } from "@cyrus/shared/hud-view";
 import { useState, useSyncExternalStore } from "react";
@@ -17,6 +17,7 @@ import {
   BigButton,
   BooBooMeter,
   CenterBanner,
+  ConfettiBurst,
   ConnectionNotice,
   ErrorToast,
   HudRegion,
@@ -33,16 +34,19 @@ import {
   Toast,
 } from "../ui/index.ts";
 import "./in-game-hud.css";
+import { ProgressOverCharacters } from "./ProgressOverCharacters.tsx";
 import { RoleIntroduction } from "./RoleIntroduction.tsx";
 import { RoleGoals } from "./role-goals.tsx";
+import { SanityChangePopUps } from "./SanityChangePopUps.tsx";
 import { ThumbArc } from "./ThumbArc.tsx";
+import { WayfindingOverlay } from "./WayfindingOverlay.tsx";
 
 /** More alerts than this would reach down to the stick; the rest wait their turn (they're sorted by urgency). */
 const maximumAlertsShown = 2;
 
 /**
  * Everything drawn over the 3D scene, laid out in the UI system's fixed regions: you and the
- * parent's morale top-left, the nap clock top-centre, boo-boos and the menu top-right, alerts
+ * parent's sanity top-left, the nap clock top-centre, boo-boos and the menu top-right, alerts
  * down the left, chores down the right, toasts bottom-centre, the thumb arc bottom-right.
  * The words and icons come from the HUD view models (@cyrus/shared/hud-view).
  */
@@ -74,7 +78,7 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
   }
 
   const isRoundRunning = latestGameState.phase === "tidyUpRush" || latestGameState.phase === "cyrusAwake";
-  const morale = describeMorale(latestGameState);
+  const sanity = describeSanity(latestGameState);
   const napClock = describeNapClock(latestGameState);
   const centerBanner = describeCenterBanner(latestGameState, myRole);
   const alerts = describeAlerts(latestGameState, myRole).slice(0, maximumAlertsShown);
@@ -87,9 +91,10 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
         <PlayerCard
           playerRole={myRole}
           opponentName={opponentNickname}
-          moralePercent={morale.moralePercent}
-          moodLabel={morale.moodLabel}
+          sanityPercent={sanity.sanityPercent}
+          moodLabel={sanity.moodLabel}
         />
+        {isRoundRunning && <SanityChangePopUps />}
       </HudRegion>
       {napClock && (
         <HudRegion region="topCenter">
@@ -104,6 +109,14 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
         />
         <RoundIconButton icon="menu" accessibleLabel="Menu" testIdentifier="menu-button" onClick={() => setIsMenuOpen(true)} />
       </HudRegion>
+
+      {isRoundRunning && <WayfindingOverlay myRole={myRole} />}
+      {isRoundRunning && <ProgressOverCharacters />}
+
+      {/* A boo-boo flashes the screen edges red; the key replays the flash for each new one. */}
+      {latestGameState.booBooCount > 0 && isRoundRunning && (
+        <div key={latestGameState.booBooCount} className="ui-boo-boo-flash" />
+      )}
 
       {centerBanner && isRoundRunning && (
         <HudRegion region="center">
@@ -150,6 +163,8 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
                   rewardIcon={ticket.rewardIcon}
                   rewardName={ticket.rewardName}
                   isRunningOut={ticket.isRunningOut}
+                  sanityGainText={ticket.sanityGainText}
+                  sanityLossText={ticket.sanityLossText}
                 />
               ),
             }))}
@@ -231,6 +246,7 @@ function ResultCard({ myRole, opponentNickname }: { readonly myRole: PlayerRole;
   const nextRoleName = myRole === "parent" ? "Cyrus" : "the Parent";
   return (
     <div className="hud-dimmed-overlay">
+      {roundResult.hasWon && <ConfettiBurst />}
       <MenuCard width={400} testIdentifier="result-card">
         <ResultHeader playerRole={myRole} hasWon={roundResult.hasWon} title={roundResult.title} reason={roundResult.reason} />
         <div className="hud-stack">

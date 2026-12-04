@@ -24,7 +24,7 @@ function createAwakeState(): GameState {
   );
   return {
     ...awakeState,
-    clutterItems: [],
+    looseItems: [],
     millisecondsUntilNextTicket: 999_999,
     playerPositions: { parent: { x: 3, z: 4 }, cyrus: { x: 10, z: 8 } },
   };

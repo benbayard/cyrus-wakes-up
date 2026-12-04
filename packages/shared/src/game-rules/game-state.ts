@@ -1,8 +1,8 @@
 import {
-  clutterSpawnPoints,
   type FloorPosition,
   type InteractiveObjectDefinition,
   interactiveObjectDefinitions,
+  looseItemDefinitions,
   roleStartingPositions,
 } from "../apartment/index.ts";
 import { createSeededRandomNumberGenerator, pickDistinctItemsWithSeededRandom } from "../random/index.ts";
@@ -19,23 +19,45 @@ export type GamePhase = "waitingForPlayers" | "tidyUpRush" | "cyrusAwake" | "fin
 export type RoundEndReason =
   | "cyrusFellAsleepSafely"
   | "tooManyBooBoos"
-  | "parentMoraleRanOut"
+  | "parentSanityRanOut"
   | "parentForfeitedByDisconnecting"
   | "cyrusForfeitedByDisconnecting"
   | "parentLeftTheGame"
   | "cyrusLeftTheGame";
 
-export interface ClutterItem {
-  readonly clutterItemIdentifier: string;
-  readonly position: FloorPosition;
-  readonly isPutAway: boolean;
+/**
+ * Where a loose item (see apartment/loose-items.ts) is right now. Exactly one of these at
+ * a time, so an item can never be both on the floor and in someone's hands.
+ */
+export type LooseItemWhereabouts =
+  | { readonly kind: "onFloor"; readonly position: FloorPosition }
+  /** In the parent's hands, on the way to its home. The parent carries one thing at a time. */
+  | { readonly kind: "carriedByParent" }
+  /** Cyrus has it: he's either grabbing it or chewing it (see CyrusStatus.itemInCyrusHands). */
+  | { readonly kind: "inCyrusHands" }
+  | { readonly kind: "putAway" }
+  /** Swallowed: gone for the rest of the round (and it cost a boo-boo). */
+  | { readonly kind: "eaten" };
+
+export interface LooseItemState {
+  readonly looseItemIdentifier: string;
+  readonly whereabouts: LooseItemWhereabouts;
+}
+
+/**
+ * Cyrus going for something he shouldn't eat. First he grabs it (a short window), then he
+ * chews it while the Uh-oh countdown runs. The parent can take it off him in either stage.
+ */
+export interface ItemInCyrusHands {
+  readonly looseItemIdentifier: string;
+  readonly stage: "grabbing" | "chewing";
+  readonly millisecondsLeftInStage: number;
 }
 
 /** What's going on with each interactive object right now. Furniture with no changing state has no entry. */
 export type InteractiveObjectState =
   | { readonly objectKind: "openable"; readonly isOpen: boolean; readonly isLocked: boolean }
-  | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" }
-  | { readonly objectKind: "mouthable"; readonly mouthableStatus: "lyingAround" | "inCyrusMouth" | "putAwaySafely" | "eaten" };
+  | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" };
 
 /** Cyrus's four ability slots: Space, 1, 2, 3 on a keyboard. */
 export type CyrusAbility = "cry" | "soilDiaper" | "gremlinMode" | "wriggle";
@@ -89,9 +111,10 @@ export interface HeldInteraction {
 }
 
 export interface CyrusStatus {
-  /** The object currently in his mouth, if any; the Uh-oh timer is running while this is set. */
-  readonly mouthedObjectIdentifier: string | null;
-  readonly uhOhMillisecondsRemaining: number | null;
+  /** Something he's grabbing or chewing, if any. A finished chew is a boo-boo. */
+  readonly itemInCyrusHands: ItemInCyrusHands | null;
+  /** Dumping out the toy box (or any other home) has a cooldown, so he can't undo all the tidying at once. */
+  readonly dumpOutCooldownMillisecondsRemaining: number;
   /** The furniture he's standing on, if any; the wobble meter fills while this is set. */
   readonly climbingObjectIdentifier: string | null;
   /** 0 = steady, 1 = falls off (boo-boo). */
@@ -100,7 +123,7 @@ export interface CyrusStatus {
 
   /** Milliseconds until each ability can be used again (0 = ready). Wriggle has no cooldown. */
   readonly abilityCooldownMillisecondsRemaining: Readonly<Record<Exclude<CyrusAbility, "wriggle">, number>>;
-  /** Crying until the parent soothes him; drains morale meanwhile. */
+  /** Crying until the parent soothes him; drains sanity meanwhile. */
   readonly isCrying: boolean;
   readonly hasDirtyDiaper: boolean;
   readonly dirtyDiaperMillisecondsElapsed: number;
@@ -125,6 +148,8 @@ export interface ParentStatus {
    */
   readonly isCurrentCarryAFreeRescue: boolean;
   readonly heldInteraction: HeldInteraction | null;
+  /** The loose item in the parent's hands (taking it home), if any. Hands full means no chores and no picking up Cyrus. */
+  readonly carriedLooseItemIdentifier: string | null;
   /** Slots 1, 2, 3. Empty slots are null. */
   readonly powerUpSlots: readonly (PowerUpSlot | null)[];
 }
@@ -143,13 +168,14 @@ export interface GameState {
   readonly phase: GamePhase;
   /** Milliseconds spent in the current phase; resets on each phase change. */
   readonly millisecondsElapsedInCurrentPhase: number;
-  readonly parentMorale: number;
+  readonly parentSanity: number;
   readonly booBooCount: number;
   readonly winningRole: PlayerRole | null;
   readonly roundEndReason: RoundEndReason | null;
   /** Kept on the state so any round can be replayed from its first snapshot. */
   readonly randomSeed: number;
-  readonly clutterItems: readonly ClutterItem[];
+  /** Every loose item in play this round, in a fixed order. */
+  readonly looseItems: readonly LooseItemState[];
   /** Where each player is standing, as last accepted by the referee. */
   readonly playerPositions: Readonly<Record<PlayerRole, FloorPosition>>;
   readonly objectStates: Readonly<Record<string, InteractiveObjectState>>;
@@ -172,8 +198,6 @@ function createStartingObjectState(objectDefinition: InteractiveObjectDefinition
       return { objectKind: "openable", isOpen: false, isLocked: false };
     case "tippable":
       return { objectKind: "tippable", tippableStatus: "onSurface" };
-    case "mouthable":
-      return { objectKind: "mouthable", mouthableStatus: "lyingAround" };
     case "station":
     case "climbable":
     case "solidFurniture":
@@ -183,10 +207,13 @@ function createStartingObjectState(objectDefinition: InteractiveObjectDefinition
 
 export function createInitialGameState(options: { readonly randomSeed: number }): GameState {
   const nextRandomNumber = createSeededRandomNumberGenerator(options.randomSeed);
-  const chosenClutterSpawnPoints = pickDistinctItemsWithSeededRandom(
-    clutterSpawnPoints,
-    gameTuning.startingClutterItemCount,
-    nextRandomNumber,
+  // Some loose items are in every round; a seeded handful of the random clutter joins them.
+  const chosenRandomClutterIdentifiers = new Set(
+    pickDistinctItemsWithSeededRandom(
+      looseItemDefinitions.filter((looseItemDefinition) => looseItemDefinition.isRandomClutter),
+      gameTuning.startingRandomClutterCount,
+      nextRandomNumber,
+    ).map((looseItemDefinition) => looseItemDefinition.looseItemIdentifier),
   );
 
   const objectStates: Record<string, InteractiveObjectState> = {};
@@ -200,21 +227,30 @@ export function createInitialGameState(options: { readonly randomSeed: number })
   return {
     phase: "waitingForPlayers",
     millisecondsElapsedInCurrentPhase: 0,
-    parentMorale: gameTuning.startingParentMorale,
+    parentSanity: gameTuning.startingParentSanity,
     booBooCount: 0,
     winningRole: null,
     roundEndReason: null,
     randomSeed: options.randomSeed,
-    clutterItems: chosenClutterSpawnPoints.map((spawnPoint) => ({
-      clutterItemIdentifier: spawnPoint.spawnPointIdentifier,
-      position: spawnPoint.position,
-      isPutAway: false,
-    })),
+    looseItems: looseItemDefinitions
+      .filter(
+        (looseItemDefinition) =>
+          !looseItemDefinition.isRandomClutter || chosenRandomClutterIdentifiers.has(looseItemDefinition.looseItemIdentifier),
+      )
+      .map(
+        (looseItemDefinition): LooseItemState => ({
+          looseItemIdentifier: looseItemDefinition.looseItemIdentifier,
+          whereabouts:
+            looseItemDefinition.startsOut.where === "onFloor"
+              ? { kind: "onFloor", position: looseItemDefinition.startsOut.position }
+              : { kind: "putAway" },
+        }),
+      ),
     playerPositions: { parent: roleStartingPositions.parent, cyrus: roleStartingPositions.cyrus },
     objectStates,
     cyrusStatus: {
-      mouthedObjectIdentifier: null,
-      uhOhMillisecondsRemaining: null,
+      itemInCyrusHands: null,
+      dumpOutCooldownMillisecondsRemaining: 0,
       climbingObjectIdentifier: null,
       wobbleMeterFraction: 0,
       isBeingCarried: false,
@@ -233,6 +269,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
       pickUpCooldownMillisecondsRemaining: 0,
       isCurrentCarryAFreeRescue: false,
       heldInteraction: null,
+      carriedLooseItemIdentifier: null,
       powerUpSlots: Array.from({ length: gameTuning.parentPowerUpSlotCount }, () => null),
     },
     recentHappenings: [],
@@ -240,7 +277,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     nextTicketNumber: 1,
     completedTicketCount: 0,
     millisecondsUntilNextTicket: gameTuning.firstTaskTicketDelayInMilliseconds,
-    // Offset from the clutter seed so tickets don't repeat the clutter's random sequence.
+    // Offset from the loose-item seed so tickets don't repeat the clutter's random sequence.
     randomNumberGeneratorState: (options.randomSeed ^ 0x9e3779b9) >>> 0,
   };
 }
@@ -264,11 +301,11 @@ export function addRecentHappening(gameState: GameState, description: string): G
   };
 }
 
-/** Clutter still lying around plus anything knocked onto the floor: each one drains morale. */
+/** Loose items lying on the floor plus anything knocked off a surface: each one drains sanity. */
 export function countMessItemsOnTheFloor(gameState: GameState): number {
-  const clutterStillOut = gameState.clutterItems.filter((clutterItem) => !clutterItem.isPutAway).length;
+  const looseItemsOnTheFloor = gameState.looseItems.filter((looseItem) => looseItem.whereabouts.kind === "onFloor").length;
   const knockedDownObjects = Object.values(gameState.objectStates).filter(
     (objectState) => objectState.objectKind === "tippable" && objectState.tippableStatus === "onFloor",
   ).length;
-  return clutterStillOut + knockedDownObjects;
+  return looseItemsOnTheFloor + knockedDownObjects;
 }

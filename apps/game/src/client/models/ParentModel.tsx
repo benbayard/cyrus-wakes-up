@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { type Group, SphereGeometry, TorusGeometry } from "three";
+import { advanceStridePhase, type CharacterMotion, clampToUnitRange, easeTowards } from "./character-motion.ts";
 import { toyPalette } from "./model-palette-and-definitions.ts";
 import { getCachedGeometry, getToyMaterial, ToyBall, ToyBlock, ToyCapsule, ToyCylinder } from "./toy-primitives.tsx";
 
@@ -13,6 +14,12 @@ import { getCachedGeometry, getToyMaterial, ToyBall, ToyBlock, ToyCapsule, ToyCy
  *
  * Idle: a slow breathing bob of the upper body and a little arm sway. When carrying
  * Cyrus, both arms reach forward to hold him (he is drawn 0.3 m in front, see PlayerAvatar).
+ *
+ * Walking: the legs swing from the hips and bend at the knees, the arms swing the other
+ * way, and the body bobs and leans into the walk. The legs cycle with distance covered
+ * (one full left-right cycle per stride), so the feet keep pace with the ground at any
+ * speed. Carrying shortens the stride and keeps the arms locked forward. Frazzled (low
+ * sanity) slumps the shoulders and droops the head.
  */
 
 const sweaterColor = "#4f7cd6";
@@ -34,50 +41,142 @@ const armHangingLengthInMetres = 0.42;
 /** How far the arms tilt forward when holding Cyrus: enough that the hands wrap around his body in front. */
 const carryingArmForwardTiltInRadians = 1.0;
 
-export function ParentModel({ isCarryingCyrus = false }: { readonly isCarryingCyrus?: boolean }) {
+/** The leg joints: hips just under the belt, knees halfway down. Heights are from the floor. */
+const hipHeightInMetres = 0.78;
+const kneeHeightInMetres = 0.44;
+const hipHalfWidthInMetres = 0.1;
+
+/** Walking: metres covered by one left step plus one right step, and how far the legs and arms swing at full stride. */
+const metresPerWalkCycle = 1.25;
+const fullStrideHipSwingInRadians = 0.55;
+const fullStrideArmSwingInRadians = 0.5;
+/** At this speed and above the stride is at full length; slower walks take shorter steps. */
+const fullStrideSpeedInMetresPerSecond = 1.8;
+
+export function ParentModel({
+  isCarryingCyrus = false,
+  isFrazzled = false,
+  motion,
+}: {
+  /** Arms forward to hold something (Cyrus or a loose item). */
+  readonly isCarryingCyrus?: boolean;
+  readonly isFrazzled?: boolean;
+  /** How fast the parent is moving; without it they stand still. */
+  readonly motion?: CharacterMotion;
+}) {
+  const wholeBodyRef = useRef<Group>(null);
   const upperBodyRef = useRef<Group>(null);
   const leftArmPivotRef = useRef<Group>(null);
   const rightArmPivotRef = useRef<Group>(null);
   const headRef = useRef<Group>(null);
+  const leftHipRef = useRef<Group>(null);
+  const rightHipRef = useRef<Group>(null);
+  const leftKneeRef = useRef<Group>(null);
+  const rightKneeRef = useRef<Group>(null);
   // Each copy breathes at its own phase so two parents (gallery, replays) don't move in lockstep.
   const animationPhaseOffset = useMemo(() => Math.random() * 10, []);
+  // Blended amounts (0…1) and the stride clock, kept between frames.
+  const blendState = useRef({ walkAmount: 0, frazzledAmount: 0, carryAmount: 0, stridePhaseInRadians: 0 });
 
-  useFrame((frameState) => {
+  useFrame((frameState, secondsSinceLastFrame) => {
+    const secondsElapsed = Math.min(secondsSinceLastFrame, 0.1);
     const animationTimeInSeconds = frameState.clock.elapsedTime + animationPhaseOffset;
-    const breathingWave = Math.sin(animationTimeInSeconds * 2.1);
+    const blend = blendState.current;
+    const speedInMetresPerSecond = motion?.speedInMetresPerSecond ?? 0;
+
+    blend.walkAmount = easeTowards(
+      blend.walkAmount,
+      clampToUnitRange(speedInMetresPerSecond / fullStrideSpeedInMetresPerSecond),
+      10,
+      secondsElapsed,
+    );
+    blend.frazzledAmount = easeTowards(blend.frazzledAmount, isFrazzled ? 1 : 0, 3, secondsElapsed);
+    blend.carryAmount = easeTowards(blend.carryAmount, isCarryingCyrus ? 1 : 0, 8, secondsElapsed);
+    blend.stridePhaseInRadians = advanceStridePhase(
+      blend.stridePhaseInRadians,
+      speedInMetresPerSecond,
+      // Carrying (and frazzled shuffling) takes shorter, quicker steps.
+      metresPerWalkCycle * (1 - blend.carryAmount * 0.25 - blend.frazzledAmount * 0.15),
+      secondsElapsed,
+    );
+
+    const { walkAmount, frazzledAmount, carryAmount } = blend;
+    const strideWave = Math.sin(blend.stridePhaseInRadians);
+    const strideAmplitude = walkAmount * (1 - carryAmount * 0.35 - frazzledAmount * 0.3);
+
+    // Legs: the left leg swings forward as the right swings back. Positive x-rotation moves a foot forward (-z).
+    const hipSwingInRadians = strideWave * fullStrideHipSwingInRadians * strideAmplitude;
+    if (leftHipRef.current && rightHipRef.current) {
+      leftHipRef.current.rotation.x = hipSwingInRadians;
+      rightHipRef.current.rotation.x = -hipSwingInRadians;
+    }
+    // Knees bend most while a leg swings through (lifting the foot), and stay a little soft while walking.
+    const strideSwingDirection = Math.cos(blend.stridePhaseInRadians);
+    if (leftKneeRef.current && rightKneeRef.current) {
+      leftKneeRef.current.rotation.x = -(0.12 + Math.max(0, strideSwingDirection) * 0.75) * strideAmplitude;
+      rightKneeRef.current.rotation.x = -(0.12 + Math.max(0, -strideSwingDirection) * 0.75) * strideAmplitude;
+    }
+
+    // The whole body bobs up twice per cycle (once per step) and leans into the walk.
+    if (wholeBodyRef.current) {
+      wholeBodyRef.current.position.y = -(1 - Math.abs(strideSwingDirection)) * 0.035 * strideAmplitude;
+      wholeBodyRef.current.rotation.x = -0.07 * walkAmount + carryAmount * 0.04 * walkAmount;
+      wholeBodyRef.current.rotation.y = strideWave * 0.06 * strideAmplitude;
+    }
+
+    const breathingWave = Math.sin(animationTimeInSeconds * (2.1 + frazzledAmount * 1.2));
     if (upperBodyRef.current) {
-      upperBodyRef.current.position.y = breathingWave * 0.007;
+      upperBodyRef.current.position.y = breathingWave * 0.007 - frazzledAmount * 0.03;
+      // Frazzled: shoulders round forward.
+      upperBodyRef.current.rotation.x = -frazzledAmount * 0.12;
     }
     if (headRef.current) {
       headRef.current.rotation.z = Math.sin(animationTimeInSeconds * 0.8) * 0.05;
+      // Frazzled: the head hangs; walking: a little nod with each step.
+      headRef.current.rotation.x = -frazzledAmount * 0.35 + Math.abs(strideWave) * 0.04 * strideAmplitude;
     }
-    const armSwayInRadians = Math.sin(animationTimeInSeconds * 1.3) * 0.05;
-    const armForwardTiltInRadians = isCarryingCyrus ? carryingArmForwardTiltInRadians : armSwayInRadians;
+
+    // Arms: a gentle idle sway, a swing opposite the legs when walking, locked forward when carrying.
+    const idleArmSwayInRadians = Math.sin(animationTimeInSeconds * 1.3) * 0.05 * (1 - walkAmount);
+    const walkingArmSwingInRadians = -strideWave * fullStrideArmSwingInRadians * walkAmount * (1 - frazzledAmount * 0.6);
+    const looseArmTiltInRadians = idleArmSwayInRadians + walkingArmSwingInRadians;
+    const carryingArmTiltInRadians = carryingArmForwardTiltInRadians + strideWave * 0.05 * walkAmount;
     if (leftArmPivotRef.current) {
-      leftArmPivotRef.current.rotation.x = armForwardTiltInRadians;
-      leftArmPivotRef.current.rotation.z = isCarryingCyrus ? 0.2 : -0.1;
+      leftArmPivotRef.current.rotation.x = looseArmTiltInRadians * (1 - carryAmount) + carryingArmTiltInRadians * carryAmount;
+      leftArmPivotRef.current.rotation.z = -0.1 * (1 - carryAmount) + 0.2 * carryAmount;
     }
     if (rightArmPivotRef.current) {
-      rightArmPivotRef.current.rotation.x = isCarryingCyrus ? armForwardTiltInRadians : -armSwayInRadians;
-      rightArmPivotRef.current.rotation.z = isCarryingCyrus ? -0.2 : 0.1;
+      rightArmPivotRef.current.rotation.x = -looseArmTiltInRadians * (1 - carryAmount) + carryingArmTiltInRadians * carryAmount;
+      rightArmPivotRef.current.rotation.z = 0.1 * (1 - carryAmount) - 0.2 * carryAmount;
     }
   });
 
   return (
-    <group>
-      {/* Sneakers, toes pointing forward (-z). */}
-      {[-0.1, 0.1].map((sideOffset) => (
-        <ToyBlock
-          key={sideOffset}
-          size={[0.12, 0.08, 0.26]}
-          cornerRadius={0.035}
-          position={[sideOffset, 0.04, -0.04]}
-          color={shoeColor}
-          castShadow
-        />
-      ))}
-      {[-0.1, 0.1].map((sideOffset) => (
-        <ToyCapsule key={sideOffset} radius={0.075} length={0.6} position={[sideOffset, 0.45, 0]} color={jeansColor} castShadow />
+    <group ref={wholeBodyRef}>
+      {/* Legs: thigh from the hip, then shin and sneaker from the knee (toes pointing forward, -z). */}
+      {[
+        { hipRef: leftHipRef, kneeRef: leftKneeRef, sideSign: -1 },
+        { hipRef: rightHipRef, kneeRef: rightKneeRef, sideSign: 1 },
+      ].map(({ hipRef, kneeRef, sideSign }) => (
+        <group key={sideSign} ref={hipRef} position={[sideSign * hipHalfWidthInMetres, hipHeightInMetres, 0]}>
+          <ToyCapsule
+            radius={0.078}
+            length={0.24}
+            position={[0, -(hipHeightInMetres - kneeHeightInMetres) / 2, 0]}
+            color={jeansColor}
+            castShadow
+          />
+          <group ref={kneeRef} position={[0, -(hipHeightInMetres - kneeHeightInMetres), 0]}>
+            <ToyCapsule radius={0.072} length={0.26} position={[0, -0.18, 0]} color={jeansColor} castShadow />
+            <ToyBlock
+              size={[0.12, 0.08, 0.26]}
+              cornerRadius={0.035}
+              position={[0, -(kneeHeightInMetres - 0.04), -0.04]}
+              color={shoeColor}
+              castShadow
+            />
+          </group>
+        </group>
       ))}
       <ToyBlock size={[0.38, 0.18, 0.24]} cornerRadius={0.07} position={[0, 0.83, 0]} color={jeansColor} castShadow />
 

@@ -14,18 +14,18 @@ export const gameTuning = {
 
   /** Cyrus wins the moment this many boo-boos happen. */
   booBooCountThatEndsTheRound: 3,
-  /** Each boo-boo also knocks the parent's morale down by this much. */
-  parentMoraleLostPerBooBoo: 15,
+  /** Each boo-boo also knocks the parent's sanity down by this much. */
+  parentSanityLostPerBooBoo: 15,
 
-  startingParentMorale: 70,
-  maximumParentMorale: 100,
+  startingParentSanity: 70,
+  maximumParentSanity: 100,
 
   /** A dropped phone pauses the round for this long before the other player wins by forfeit. */
   reconnectGracePeriodInMilliseconds: 30_000,
   /** The role intro card before a round: starts when both phones are ready, or after this long anyway. */
   roleIntroductionMaximumDurationInMilliseconds: 8_000,
 
-  /** Base walking speeds in metres per second, before the parent's morale multiplier. */
+  /** Base walking speeds in metres per second, before the parent's sanity multiplier. */
   parentBaseWalkingSpeedInMetresPerSecond: 2.4,
   cyrusBaseCrawlingSpeedInMetresPerSecond: 1.3,
 
@@ -34,14 +34,21 @@ export const gameTuning = {
   /** How often each phone reports its own position (about 15 per second). */
   clientPositionReportIntervalInMilliseconds: 66,
 
-  /** How many clutter items the apartment starts with. */
-  startingClutterItemCount: 5,
+  /** How many pieces of random clutter join the always-there loose items each round (see loose-items.ts). */
+  startingRandomClutterCount: 4,
 
   /** How close (metres, from the player to the object's edge) you must be to interact with something. */
   interactionReachInMetres: 1.0,
 
-  /** Cyrus put something in his mouth: the parent has this long to fish it out before it's a boo-boo. */
+  /**
+   * Cyrus going for something he shouldn't eat: he spends this long grabbing it, then the
+   * Uh-oh countdown runs while he chews. The parent can take it off him any time before
+   * the countdown ends; after that it's swallowed (a boo-boo).
+   */
+  cyrusGrabDurationInMilliseconds: 2_000,
   uhOhTimerDurationInMilliseconds: 5_000,
+  /** After Cyrus dumps out the toy box (or the hamper, the trash…) he has to wait this long to dump another. */
+  cyrusDumpOutCooldownInMilliseconds: 12_000,
   /** Standing on furniture fills the wobble meter in this long; a full meter means he falls (boo-boo). */
   wobbleMeterFillDurationInMilliseconds: 4_000,
 
@@ -50,29 +57,34 @@ export const gameTuning = {
   parentPickUpCooldownInMilliseconds: 15_000,
   /** Carrying a wriggly one-year-old slows you down. */
   parentCarryingSpeedMultiplier: 0.8,
+  /** Carrying a loose item home slows you down a little (not as much as carrying Cyrus). */
+  parentCarryingItemSpeedMultiplier: 0.9,
 
-  /** Every mess on the floor (leftover clutter, things Cyrus knocked down) slowly drains morale. */
-  parentMoraleDrainPerMessItemPerSecond: 0.03,
-  parentMoraleLostWhenSomethingBreaks: 5,
-  parentMoraleGainedForCleaningUp: 3,
-  parentMoraleGainedForFishingSomethingOut: 2,
+  /** Every mess on the floor (leftover clutter, things Cyrus knocked down) slowly drains sanity. */
+  parentSanityDrainPerMessItemPerSecond: 0.03,
+  parentSanityLostWhenSomethingBreaks: 5,
+  parentSanityGainedForCleaningUp: 3,
+  /** Putting one loose item back where it belongs. */
+  parentSanityGainedForPuttingItemAway: 2,
+  /** Taking something off Cyrus before he swallows it. */
+  parentSanityGainedForTakingItemFromCyrus: 3,
 
   // ── Cyrus's abilities (Space, 1, 2, 3) ──────────────────────────────────────
-  /** Cry: the parent's morale drains every second until they come and soothe him. */
+  /** Cry: the parent's sanity drains every second until they come and soothe him. */
   cryCooldownInMilliseconds: 25_000,
-  parentMoraleDrainPerSecondWhileCyrusCries: 1.5,
+  parentSanityDrainPerSecondWhileCyrusCries: 1.5,
   /** Soothing: stand next to a crying Cyrus and hold the button this long. */
   sootheHoldDurationInMilliseconds: 2_000,
-  parentMoraleGainedForSoothing: 2,
+  parentSanityGainedForSoothing: 2,
 
-  /** Soil diaper: a slow morale drain until changed; unchanged for too long is a boo-boo (once per diaper). */
+  /** Soil diaper: a slow sanity drain until changed; unchanged for too long is a boo-boo (once per diaper). */
   soilDiaperCooldownInMilliseconds: 45_000,
   maximumSoiledDiapersPerRound: 3,
-  parentMoraleDrainPerSecondWhileDiaperIsDirty: 0.5,
+  parentSanityDrainPerSecondWhileDiaperIsDirty: 0.5,
   dirtyDiaperMillisecondsBeforeBooBoo: 20_000,
   /** Changing: carry Cyrus to the changing table and hold the button this long. */
   diaperChangeHoldDurationInMilliseconds: 3_000,
-  parentMoraleGainedForChangingDiaper: 3,
+  parentSanityGainedForChangingDiaper: 3,
 
   /** Gremlin mode: a roar (he stands still), then a burst of double speed. */
   gremlinModeCooldownInMilliseconds: 30_000,
@@ -89,11 +101,12 @@ export const gameTuning = {
   taskTicketIntervalFirstHourInMilliseconds: 20_000,
   taskTicketIntervalSecondHourInMilliseconds: 14_000,
   maximumOpenTaskTickets: 3,
-  parentMoraleGainedForFinishingTicket: 4,
-  parentMoraleLostForMissedTicket: 5,
+  /** Chores are the big sanity swings: finishing one restores this much, letting it run out costs this much. */
+  parentSanityGainedForFinishingTicket: 10,
+  parentSanityLostForMissedTicket: 10,
 
   // ── Power-ups ───────────────────────────────────────────────────────────────
-  fancyCoffeeMoraleBoost: 20,
+  fancyCoffeeSanityBoost: 20,
   /** A pacifier stops crying on the spot and keeps Cyrus from crying again for a while. */
   pacifierCryCooldownInMilliseconds: 20_000,
   /** Escape minigames: presses needed, and the longest he can be kept busy. */
@@ -109,12 +122,12 @@ export const gameTuning = {
 } as const;
 
 /**
- * Morale sets the parent's speed for walking and tasks. Bands are checked top-down and
- * the first one whose minimum the morale reaches wins.
+ * Sanity sets the parent's speed for walking and tasks. Bands are checked top-down and
+ * the first one whose minimum the sanity reaches wins.
  */
-export const parentMoraleSpeedBands = [
-  { minimumMorale: 80, moodLabel: "Super parent", speedMultiplier: 1.25 },
-  { minimumMorale: 40, moodLabel: "Coping", speedMultiplier: 1.0 },
-  { minimumMorale: 20, moodLabel: "Frazzled", speedMultiplier: 0.85 },
-  { minimumMorale: 0, moodLabel: "Running on fumes", speedMultiplier: 0.7 },
+export const parentSanitySpeedBands = [
+  { minimumSanity: 80, moodLabel: "Super parent", speedMultiplier: 1.25 },
+  { minimumSanity: 40, moodLabel: "Coping", speedMultiplier: 1.0 },
+  { minimumSanity: 20, moodLabel: "Frazzled", speedMultiplier: 0.85 },
+  { minimumSanity: 0, moodLabel: "Running on fumes", speedMultiplier: 0.7 },
 ] as const;

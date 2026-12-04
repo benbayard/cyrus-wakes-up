@@ -98,29 +98,45 @@ test("two phones get matched, see each other move, and the parent tidies up", as
   await driver.releaseStick(cyrusPhone);
   expect(await driver.getLocalPlayerPosition(cyrusPhone)).toEqual(cyrusStartPosition);
 
-  // The parent walks to the nearest piece of starting clutter and puts it away; Cyrus's phone sees it go.
+  // The parent picks up the nearest loose item, carries it home (following the wayfinding
+  // label), and puts it away; Cyrus's phone sees it go.
   const gameStateAtStart = await driver.getGameState(cyrusPhone);
   const parentPosition = await driver.getLocalPlayerPosition(parentPhone);
-  const nearestClutterItem = [...(gameStateAtStart?.clutterItems ?? [])].sort(
+  const looseItemsOnTheFloor = (gameStateAtStart?.looseItems ?? []).flatMap((looseItem) =>
+    looseItem.whereabouts.kind === "onFloor"
+      ? [{ looseItemIdentifier: looseItem.looseItemIdentifier, position: looseItem.whereabouts.position }]
+      : [],
+  );
+  const nearestLooseItem = looseItemsOnTheFloor.sort(
     (first, second) =>
       Math.hypot(first.position.x - parentPosition.x, first.position.z - parentPosition.z) -
       Math.hypot(second.position.x - parentPosition.x, second.position.z - parentPosition.z),
   )[0]!;
-  await walkTo(parentPhone, nearestClutterItem.position);
-  await expect(parentPhone.getByTestId("context-button")).toContainText("Put away");
+  await walkTo(parentPhone, nearestLooseItem.position);
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Pick up");
   const [interactionAboutToBePressed] = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getAvailableInteractions());
-  expect(interactionAboutToBePressed?.action).toBe("putClutterAway");
+  expect(interactionAboutToBePressed?.action).toBe("pickUpLooseItem");
   // Keyboard players press E for the context button.
   await parentPhone.keyboard.press("KeyE");
-  const pressedInteraction = interactionAboutToBePressed;
+  await expect
+    .poll(async () => (await driver.getGameState(cyrusPhone))?.parentStatus.carriedLooseItemIdentifier)
+    .toBe(nearestLooseItem.looseItemIdentifier);
+  // With something in hand, the parent's phone points at where it goes.
+  await expect(parentPhone.getByTestId("wayfinding-home")).toBeAttached();
+
+  const homeStandingSpot = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getCarriedItemHomeStandingSpot());
+  expect(homeStandingSpot).not.toBeNull();
+  await walkTo(parentPhone, homeStandingSpot!, 0.3);
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Put away");
+  await parentPhone.keyboard.press("KeyE");
   await expect
     .poll(async () => {
       const cyrusViewOfTheGame = await driver.getGameState(cyrusPhone);
-      return cyrusViewOfTheGame?.clutterItems.find(
-        (clutterItem) => clutterItem.clutterItemIdentifier === pressedInteraction?.targetIdentifier,
-      )?.isPutAway;
+      return cyrusViewOfTheGame?.looseItems.find(
+        (looseItem) => looseItem.looseItemIdentifier === nearestLooseItem.looseItemIdentifier,
+      )?.whereabouts.kind;
     })
-    .toBe(true);
+    .toBe("putAway");
 
   // A screenshot check that the 3D scene actually drew something.
   expect((await parentPhone.locator("canvas").screenshot()).byteLength).toBeGreaterThan(5_000);
@@ -153,6 +169,12 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
   await walkTo(parentPhone, cyrusPosition, 0.6);
   await expect(parentPhone.getByTestId("context-button")).toContainText("Soothe");
   await parentPhone.keyboard.down("KeyE");
+  // Optional: a picture of the labelled progress bar over the parent's head, for checking by eye.
+  if (process.env.HUD_SCREENSHOT_FOLDER) {
+    await expect(parentPhone.getByTestId("progress-over-parent")).toBeVisible({ timeout: 5_000 });
+    await parentPhone.screenshot({ path: `${process.env.HUD_SCREENSHOT_FOLDER}/4-parent-soothing.png` });
+    await cyrusPhone.screenshot({ path: `${process.env.HUD_SCREENSHOT_FOLDER}/4-cyrus-sees-soothing.png` });
+  }
   await expect(parentPhone.getByTestId("crying-alert")).toBeHidden({ timeout: 5_000 });
   await parentPhone.keyboard.up("KeyE");
   await expect(cyrusPhone.getByTestId("happenings-feed")).toContainText("Cyrus is calm again");

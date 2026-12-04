@@ -119,7 +119,7 @@ describe("game room", () => {
       (snapshot) => snapshot.gameState.phase === "tidyUpRush",
     );
     expect(tidyUpSnapshot.playersInRoom.map((player) => player.role).sort()).toEqual(["cyrus", "parent"]);
-    expect(tidyUpSnapshot.gameState.clutterItems.length).toBeGreaterThan(0);
+    expect(tidyUpSnapshot.gameState.looseItems.some((looseItem) => looseItem.whereabouts.kind === "onFloor")).toBe(true);
   });
 
   it("relays the parent's movement to Cyrus but keeps sleeping Cyrus in his crib", async () => {
@@ -183,23 +183,26 @@ async function startMatchInGameRoom() {
 describe("interactions through the game room", () => {
   it("applies an interaction the parent is close enough to make, and both phones see it", async () => {
     const { parentRoomPhone, cyrusRoomPhone, tidyUpSnapshot, changeRoomGameState } = await startMatchInGameRoom();
-    const firstClutterItem = tidyUpSnapshot.gameState.clutterItems[0]!;
+    const firstLooseItemOnTheFloor = tidyUpSnapshot.gameState.looseItems.find(
+      (looseItem) => looseItem.whereabouts.kind === "onFloor",
+    )!;
+    const whereItLies =
+      firstLooseItemOnTheFloor.whereabouts.kind === "onFloor" ? firstLooseItemOnTheFloor.whereabouts.position : null;
     await changeRoomGameState((gameState) => ({
       ...gameState,
-      playerPositions: { ...gameState.playerPositions, parent: firstClutterItem.position },
+      playerPositions: { ...gameState.playerPositions, parent: whereItLies ?? gameState.playerPositions.parent },
     }));
 
     parentRoomPhone.send({
       type: "requestInteraction",
-      action: "putClutterAway",
-      targetIdentifier: firstClutterItem.clutterItemIdentifier,
+      action: "pickUpLooseItem",
+      targetIdentifier: firstLooseItemOnTheFloor.looseItemIdentifier,
     });
-    const snapshotAfterTidying = await cyrusRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) =>
-      snapshot.gameState.clutterItems.some(
-        (clutterItem) => clutterItem.clutterItemIdentifier === firstClutterItem.clutterItemIdentifier && clutterItem.isPutAway,
-      ),
+    const snapshotAfterPickingUp = await cyrusRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.parentStatus.carriedLooseItemIdentifier === firstLooseItemOnTheFloor.looseItemIdentifier,
     );
-    expect(snapshotAfterTidying.gameState.phase).toBe("tidyUpRush");
+    expect(snapshotAfterPickingUp.gameState.phase).toBe("tidyUpRush");
   });
 
   it("ignores an interaction from too far away", async () => {
@@ -209,12 +212,12 @@ describe("interactions through the game room", () => {
       playerPositions: { ...gameState.playerPositions, parent: { x: 11, z: 8.5 } },
     }));
     parentRoomPhone.send({ type: "requestInteraction", action: "closeObject", targetIdentifier: "kitchenUtensilDrawer" });
-    parentRoomPhone.send({ type: "requestInteraction", action: "putClutterAway", targetIdentifier: "livingRoomRugToys" });
+    parentRoomPhone.send({ type: "requestInteraction", action: "pickUpLooseItem", targetIdentifier: "livingRoomCrayon" });
     const laterSnapshot = await parentRoomPhone.waitForMessage(
       "gameRoomSnapshot",
       (snapshot) => snapshot.gameState.millisecondsElapsedInCurrentPhase > 500,
     );
-    expect(laterSnapshot.gameState.clutterItems.every((clutterItem) => !clutterItem.isPutAway)).toBe(true);
+    expect(laterSnapshot.gameState.parentStatus.carriedLooseItemIdentifier).toBeNull();
   });
 
   it("starts a rematch with roles swapped once both players ask for one", async () => {
@@ -281,7 +284,7 @@ describe("tickets and power-ups through the game room", () => {
       return {
         ...awakeState,
         millisecondsUntilNextTicket: 200,
-        parentMorale: 50,
+        parentSanity: 50,
         parentStatus: { ...awakeState.parentStatus, powerUpSlots: [{ powerUpType: "fancyCoffee", quantity: 1 }, null, null] },
       };
     });
@@ -292,6 +295,6 @@ describe("tickets and power-ups through the game room", () => {
       "gameRoomSnapshot",
       (snapshot) => snapshot.gameState.parentStatus.powerUpSlots[0] === null,
     );
-    expect(afterCoffee.gameState.parentMorale).toBeGreaterThan(65);
+    expect(afterCoffee.gameState.parentSanity).toBeGreaterThan(65);
   });
 });

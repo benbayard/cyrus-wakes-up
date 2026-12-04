@@ -70,3 +70,9 @@
   pointer-events: auto;
   z-index: 4;
 }
+
+/* Cards sit above the confetti falling behind them. */
+.hud-dimmed-overlay > .ui-menu-card {
+  position: relative;
+  z-index: 1;
+}

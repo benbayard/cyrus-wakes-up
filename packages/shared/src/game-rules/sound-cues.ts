@@ -80,11 +80,12 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
   if (nextGameState.booBooCount > previousGameState.booBooCount) {
     soundCues.push("booBoo");
   }
-  if (previousCyrus.mouthedObjectIdentifier === null && nextCyrus.mouthedObjectIdentifier !== null) {
+  // "Uh-oh" the moment he reaches for something, so the parent hears it while there's still time.
+  if (previousCyrus.itemInCyrusHands === null && nextCyrus.itemInCyrusHands !== null) {
     soundCues.push("uhOh");
   } else if (
-    previousCyrus.mouthedObjectIdentifier !== null &&
-    nextCyrus.mouthedObjectIdentifier === null &&
+    previousCyrus.itemInCyrusHands !== null &&
+    nextCyrus.itemInCyrusHands === null &&
     nextGameState.booBooCount === previousGameState.booBooCount
   ) {
     soundCues.push("mouthedObjectFishedOut");
@@ -95,7 +96,18 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
   if (!previousCyrus.isBeingCarried && nextCyrus.isBeingCarried) {
     soundCues.push("cyrusPickedUp");
   }
-  if (countMessItemsOnTheFloor(nextGameState) < countMessItemsOnTheFloor(previousGameState)) {
+  // Tidying sounds: a loose item put away at home, or a knocked-down thing cleaned up.
+  // (Just picking an item up doesn't count, even though it's no longer on the floor.)
+  const countLooseItemsPutAway = (gameState: GameState) =>
+    gameState.looseItems.filter((looseItem) => looseItem.whereabouts.kind === "putAway").length;
+  const countLooseItemsOnTheFloor = (gameState: GameState) =>
+    gameState.looseItems.filter((looseItem) => looseItem.whereabouts.kind === "onFloor").length;
+  const countKnockedDownObjects = (gameState: GameState) =>
+    countMessItemsOnTheFloor(gameState) - countLooseItemsOnTheFloor(gameState);
+  if (
+    countLooseItemsPutAway(nextGameState) > countLooseItemsPutAway(previousGameState) ||
+    countKnockedDownObjects(nextGameState) < countKnockedDownObjects(previousGameState)
+  ) {
     soundCues.push("clutterPutAway");
   }
 

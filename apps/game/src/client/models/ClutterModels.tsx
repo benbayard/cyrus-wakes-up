@@ -16,8 +16,8 @@ import {
 } from "./toy-primitives.tsx";
 
 /**
- * Clutter the parent tidies up during the 30-second rush, one model per clutter spawn
- * point in the shared apartment layout. Every pile sits on the floor around its spawn
+ * The bigger loose items (random clutter in the shared loose-items list) that the
+ * parent carries home, one model per item. Every pile sits on the floor around its spawn
  * point and stays within about a 0.45 m circle (the greybox used a 0.35 m box), so it
  * reads as "a mess here" from the parent's camera without blocking walkways visually.
  * All small: none of them cast shadows.
@@ -225,10 +225,6 @@ export function DogBowlModel({ contents }: { readonly contents: "kibble" | "wate
   );
 }
 
-export function DogFoodBowlClutterModel() {
-  return <DogBowlModel contents="kibble" />;
-}
-
 /** A pair of grown-up sneakers kicked off in the hallway, one fallen on its side. */
 function Sneaker({ shoeColor }: { readonly shoeColor: string }) {
   return (
@@ -337,18 +333,13 @@ export function GenericClutterModel() {
   );
 }
 
-/** Which model to draw for each clutter spawn point identifier (see `clutterSpawnPoints`). */
-export const clutterModelsBySpawnPointIdentifier: Readonly<Record<string, ComponentType>> = {
+/** Which model to draw for each piece of random clutter (loose items with isRandomClutter, see loose-items.ts). */
+export const clutterModelsByLooseItemIdentifier: Readonly<Record<string, ComponentType>> = {
   livingRoomRugToys: RugToysClutterModel,
   livingRoomCouchLaundry: LaundryPileClutterModel,
   livingRoomCoffeeTableCrayons: CrayonsBoxClutterModel,
   kitchenCounterDishes: DishesStackClutterModel,
-  kitchenFloorDogBowl: DogFoodBowlClutterModel,
   hallwayShoes: ShoesClutterModel,
   nurseryBlocks: AlphabetBlocksClutterModel,
   bathroomToiletPaper: ToiletPaperClutterModel,
 };
-
-export function getClutterModel(clutterItemIdentifier: string): ComponentType {
-  return clutterModelsBySpawnPointIdentifier[clutterItemIdentifier] ?? GenericClutterModel;
-}

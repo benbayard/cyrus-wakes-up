@@ -1,5 +1,13 @@
 import type { PlayerRole } from "@cyrus/shared/game-rules";
-import { type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Icon, type IconName } from "./Icon.tsx";
 import "./hud-components.css";
 
@@ -7,7 +15,7 @@ import "./hud-components.css";
  * The in-game HUD, as presentational pieces. None of these read the game store: screens pass
  * in plain values, so each piece can be shown in the UI gallery in every state it can be in.
  *
- * Where things go (see HudRegion): you and the parent's morale top-left, the nap clock
+ * Where things go (see HudRegion): you and the parent's sanity top-left, the nap clock
  * top-centre, boo-boos and the menu top-right, alerts about Cyrus down the left, chores down
  * the right, the stick bottom-left, the action arc bottom-right, and toasts bottom-centre.
  * The middle of the screen is never covered.
@@ -35,27 +43,44 @@ const roleNames: Record<PlayerRole, string> = { parent: "Parent", cyrus: "Cyrus"
 const roleAvatarIcons: Record<PlayerRole, IconName> = { parent: "parent", cyrus: "baby" };
 
 /** Green when the parent is fine, gold when they're wobbling, coral when they're nearly done. */
-function getMoraleTone(moralePercent: number): "good" | "warning" | "danger" {
-  if (moralePercent >= 60) {
+function getSanityTone(sanityPercent: number): "good" | "warning" | "danger" {
+  if (sanityPercent >= 60) {
     return "good";
   }
-  return moralePercent >= 30 ? "warning" : "danger";
+  return sanityPercent >= 30 ? "warning" : "danger";
 }
 
-/** Top-left: who you are, who you're playing, and the parent's morale (both roles watch it). */
+/** A drop at least this big between updates counts as "a chunk" (the slow drain is ~0.15 per update). */
+const chunkySanityDropInPercent = 2;
+
+/** Counts sudden drops in a value, so each one can replay a flash (keyed on the count). */
+function useChunkyDropCount(currentValue: number): number {
+  const previousValueRef = useRef(currentValue);
+  const [chunkyDropCount, setChunkyDropCount] = useState(0);
+  useEffect(() => {
+    if (previousValueRef.current - currentValue >= chunkySanityDropInPercent) {
+      setChunkyDropCount((count) => count + 1);
+    }
+    previousValueRef.current = currentValue;
+  }, [currentValue]);
+  return chunkyDropCount;
+}
+
+/** Top-left: who you are, who you're playing, and the parent's sanity (both roles watch it). */
 export function PlayerCard({
   playerRole: role,
   opponentName,
-  moralePercent,
+  sanityPercent,
   moodLabel,
 }: {
   readonly playerRole: PlayerRole;
   readonly opponentName: string;
-  readonly moralePercent: number;
+  readonly sanityPercent: number;
   readonly moodLabel: string;
 }) {
-  const moraleTone = getMoraleTone(moralePercent);
-  const clampedMoralePercent = Math.max(0, Math.min(100, moralePercent));
+  const sanityTone = getSanityTone(sanityPercent);
+  const clampedSanityPercent = Math.max(0, Math.min(100, sanityPercent));
+  const chunkyDropCount = useChunkyDropCount(clampedSanityPercent);
   return (
     <div className={`ui-panel ui-player-card ui-role-${role}`} data-testid="player-card">
       <div className="ui-avatar-disc ui-avatar-disc-small">
@@ -66,16 +91,19 @@ export function PlayerCard({
           <span className="ui-player-card-name">
             {roleNames[role]} <span className="ui-player-card-opponent">vs {opponentName}</span>
           </span>
-          <span className={`ui-player-card-mood ui-tone-text-${moraleTone}`}>{moodLabel}</span>
+          <span className={`ui-player-card-mood ui-tone-text-${sanityTone}`}>{moodLabel}</span>
         </div>
-        <div className="ui-player-card-morale">
-          <Icon name="heart" size={13} strokeWidth={2.6} className={`ui-tone-text-${moraleTone}`} />
+        <div className="ui-player-card-sanity">
+          <Icon name="heart" size={13} strokeWidth={2.6} className={`ui-tone-text-${sanityTone}`} />
           {/* Decorative: the mood label beside it says the same thing in words. */}
-          <div className="ui-meter" aria-hidden="true">
-            <div className={`ui-meter-fill ui-tone-fill-${moraleTone}`} style={{ width: `${clampedMoralePercent}%` }} />
+          <div className="ui-meter ui-player-card-meter" aria-hidden="true">
+            <div className={`ui-meter-fill ui-tone-fill-${sanityTone}`} style={{ width: `${clampedSanityPercent}%` }} />
+            {chunkyDropCount > 0 && <div key={chunkyDropCount} className="ui-meter-drop-flash" />}
           </div>
         </div>
-        <span className="ui-player-card-caption">{role === "parent" ? "Parent morale" : "Parent morale · drain it"}</span>
+        <span className="ui-player-card-caption">
+          {role === "parent" ? "Your sanity · chores refill it" : "Parent's sanity · drain it"}
+        </span>
       </div>
     </div>
   );
@@ -126,11 +154,11 @@ export function BooBooMeter({
       <div className="ui-boo-boo-bandages">
         {bandageSlots.map(({ slotName, isUsed }) => (
           <Icon
-            key={slotName}
+            key={`${slotName}-${isUsed ? "used" : "unused"}`}
             name="bandage"
             size={20}
             strokeWidth={2.2}
-            className={isUsed ? "ui-tone-text-danger" : "ui-boo-boo-bandage-unused"}
+            className={isUsed ? "ui-tone-text-danger ui-boo-boo-bandage-used" : "ui-boo-boo-bandage-unused"}
           />
         ))}
       </div>
@@ -218,6 +246,8 @@ export function TaskTicket({
   rewardIcon,
   rewardName,
   isRunningOut,
+  sanityGainText,
+  sanityLossText,
 }: {
   readonly icon: IconName;
   readonly taskName: string;
@@ -227,6 +257,9 @@ export function TaskTicket({
   readonly rewardIcon: IconName;
   readonly rewardName: string;
   readonly isRunningOut: boolean;
+  /** The stakes: "+10" sanity for finishing, "−10" for letting it run out. */
+  readonly sanityGainText: string;
+  readonly sanityLossText: string;
 }) {
   return (
     <div className={`ui-task-ticket${isRunningOut ? " ui-task-ticket-running-out" : ""}`} data-testid="task-ticket">
@@ -243,6 +276,17 @@ export function TaskTicket({
         <div className="ui-task-ticket-reward" title={`Earns ${rewardName}`}>
           <Icon name={rewardIcon} size={13} strokeWidth={2.4} label={`Earns ${rewardName}`} />
         </div>
+      </div>
+      {/* Every chore spells out what it does to the parent's sanity, both ways. */}
+      <div className="ui-task-ticket-stakes" data-testid="ticket-stakes">
+        <span className="ui-task-ticket-stake ui-task-ticket-stake-gain">
+          <Icon name="heart" size={10} strokeWidth={3} />
+          {sanityGainText} sanity
+        </span>
+        <span className="ui-task-ticket-stake ui-task-ticket-stake-loss">
+          <Icon name="heart" size={10} strokeWidth={3} />
+          {sanityLossText} if missed
+        </span>
       </div>
       <div
         className={`ui-task-ticket-timer${timeFractionRemaining < 0.3 ? " ui-task-ticket-timer-low" : ""}`}
@@ -351,7 +395,11 @@ export function AbilityButton({
           {cooldownSecondsText}
         </span>
       )}
-      {quantity !== undefined && quantity > 0 && <span className="ui-quantity-badge">×{quantity}</span>}
+      {quantity !== undefined && quantity > 0 && (
+        <span key={quantity} className="ui-quantity-badge">
+          ×{quantity}
+        </span>
+      )}
       {keyboardKey && <kbd className="ui-keyboard-hint">{keyboardKey}</kbd>}
     </button>
   );
@@ -483,6 +531,29 @@ export function Toast({ icon, text, tone }: { readonly icon: IconName; readonly 
   );
 }
 
+/**
+ * The small labelled bar that floats over a character's head while something fills up
+ * ("Chopping", "Escaping"). The screen positions it every frame (transform) and sets the fill
+ * through the --ui-progress-fraction custom property, so it never re-renders while moving.
+ */
+export function ProgressOverHead({
+  playerRole,
+  barRef,
+}: {
+  readonly playerRole: PlayerRole;
+  /** The screen also sets data-danger on this element for coral, pulsing danger bars (Wobbling!, Chewing!). */
+  readonly barRef: (barElement: HTMLDivElement | null) => void;
+}) {
+  return (
+    <div ref={barRef} className={`ui-progress-over-head ui-role-${playerRole}`} data-testid={`progress-over-${playerRole}`}>
+      <span className="ui-progress-over-head-label" data-progress-label />
+      <div className="ui-progress-over-head-track">
+        <div className="ui-progress-over-head-fill" />
+      </div>
+    </div>
+  );
+}
+
 /** The big centre message (tidy-up rush, "Cyrus woke up!"): a headline over a chip with a timer. */
 export function CenterBanner({
   headline,
@@ -505,6 +576,54 @@ export function CenterBanner({
         <span>{chipText}</span>
         {chipTimerText && <span className="ui-center-banner-timer">{chipTimerText}</span>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * "+10 Chore done" / "−10 Chore missed" floating up beside the sanity bar, so a jump in the
+ * bar is always explained. Pass a fresh key for each change to replay the float.
+ */
+export function SanityChangePopUp({
+  amountText,
+  reasonText,
+  isGain,
+}: {
+  readonly amountText: string;
+  readonly reasonText: string;
+  readonly isGain: boolean;
+}) {
+  return (
+    <div
+      className={`ui-sanity-change-pop-up ${isGain ? "ui-sanity-change-pop-up-gain" : "ui-sanity-change-pop-up-loss"}`}
+      data-testid="sanity-change-pop-up"
+      role="status"
+    >
+      <Icon name="heart" size={13} strokeWidth={2.6} />
+      <span className="ui-sanity-change-pop-up-amount">{amountText}</span>
+      <span className="ui-sanity-change-pop-up-reason">{reasonText}</span>
+    </div>
+  );
+}
+
+/**
+ * A wayfinding marker drawn over the scene: a label chip with a little pointer, which the
+ * screen moves every frame. When the target is off-screen the screen pins it to the edge and
+ * turns the pointer into an arrow towards the target (data-off-screen and --ui-arrow-angle).
+ */
+export function WayfindingMarker({
+  label,
+  tone,
+  markerRef,
+}: {
+  readonly label: string;
+  readonly tone: "danger" | "home" | "chore";
+  readonly markerRef: (markerElement: HTMLDivElement | null) => void;
+}) {
+  return (
+    <div ref={markerRef} className={`ui-wayfinding-marker ui-wayfinding-tone-${tone}`} data-testid={`wayfinding-${tone}`}>
+      <span className="ui-wayfinding-label">{label}</span>
+      <span className="ui-wayfinding-pointer" aria-hidden="true" />
     </div>
   );
 }

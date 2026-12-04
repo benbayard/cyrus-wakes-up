@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useGameSoundEffects } from "./audio/GameSounds.tsx";
+import { useGameFeel } from "./effects/game-feel.ts";
 import { InGameHud } from "./hud/InGameHud.tsx";
 import { listenToKeyboardMovement } from "./input/movement-input.ts";
 import { VirtualJoystick } from "./input/VirtualJoystick.tsx";
@@ -46,6 +47,7 @@ function InGameScreen(props: {
   );
   useEffect(() => listenToKeyboardMovement(), []);
   useGameSoundEffects(myRole);
+  useGameFeel(myRole);
 
   return (
     <div className="in-game-screen">

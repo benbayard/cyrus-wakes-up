@@ -611,6 +611,35 @@
   white-space: nowrap;
 }
 
+/* ---------------------------------------------------------------- confetti */
+.ui-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ui-confetti-piece {
+  position: absolute;
+  top: -24px;
+  border-radius: 2px;
+  animation-name: ui-confetti-fall;
+  animation-timing-function: cubic-bezier(0.3, 0.6, 0.6, 1);
+  animation-fill-mode: forwards;
+}
+
+@keyframes ui-confetti-fall {
+  to {
+    transform: translate(var(--ui-confetti-drift), 110vh) rotate(var(--ui-confetti-spin));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-confetti {
+    display: none;
+  }
+}
+
 /*
  * Short screens (a phone held sideways is only ~340–410px tall): the same components, tighter.
  * Every menu still fits without scrolling on an iPhone in landscape.

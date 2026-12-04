@@ -1,4 +1,9 @@
-import { getInteractiveObjectDefinition } from "../apartment/index.ts";
+import {
+  type FloorPosition,
+  getInteractiveObjectDefinition,
+  getLooseItemDefinition,
+  getLooseItemHomeDefinition,
+} from "../apartment/index.ts";
 import {
   type AvailableInteraction,
   type CyrusAbility,
@@ -6,8 +11,9 @@ import {
   gameTuning,
   getClockBannerForGameState,
   getCyrusAbilityStatuses,
+  getLooseItemDisplayName,
   getNextStepOfTicket,
-  getParentMoraleSpeedBand,
+  getParentSanitySpeedBand,
   getPowerUpSlotStatuses,
   getRemainingInGameMinutes,
   getRemainingTidyUpRushSeconds,
@@ -90,15 +96,15 @@ export function shortenReason(reason: string): string {
 
 // ---------------------------------------------------------------- top bar
 
-export interface MoraleView {
-  readonly moralePercent: number;
+export interface SanityView {
+  readonly sanityPercent: number;
   readonly moodLabel: string;
 }
 
-export function describeMorale(gameState: GameState): MoraleView {
+export function describeSanity(gameState: GameState): SanityView {
   return {
-    moralePercent: Math.max(0, Math.min(100, gameState.parentMorale)),
-    moodLabel: getParentMoraleSpeedBand(gameState.parentMorale).moodLabel,
+    sanityPercent: Math.max(0, Math.min(100, gameState.parentSanity)),
+    moodLabel: getParentSanitySpeedBand(gameState.parentSanity).moodLabel,
   };
 }
 
@@ -197,24 +203,30 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
   const isParent = viewerRole === "parent";
   const alerts: AlertView[] = [];
 
-  if (cyrusStatus.mouthedObjectIdentifier && cyrusStatus.uhOhMillisecondsRemaining !== null) {
-    const mouthedObjectName = getInteractiveObjectDefinition(cyrusStatus.mouthedObjectIdentifier)?.displayName ?? "something";
-    const countdownText = `${(cyrusStatus.uhOhMillisecondsRemaining / 1000).toFixed(1)}s`;
+  if (cyrusStatus.itemInCyrusHands) {
+    const { looseItemIdentifier, stage, millisecondsLeftInStage } = cyrusStatus.itemInCyrusHands;
+    const itemName = getLooseItemDisplayName(looseItemIdentifier);
+    const isChewing = stage === "chewing";
+    // While he's grabbing, the countdown is the grab plus the whole chew: that's the parent's real deadline.
+    const millisecondsUntilSwallowed = isChewing
+      ? millisecondsLeftInStage
+      : millisecondsLeftInStage + gameTuning.uhOhTimerDurationInMilliseconds;
+    const countdownText = `${(millisecondsUntilSwallowed / 1000).toFixed(1)}s`;
     alerts.push(
       isParent
         ? {
             alertKey: "uh-oh",
             icon: "alert",
-            title: `Uh-oh! ${capitalise(mouthedObjectName)}`,
-            detail: "Fish it out of his mouth",
-            tone: "urgent",
+            title: isChewing ? `Uh-oh! ${capitalise(itemName)}` : `Grabbing the ${itemName}`,
+            detail: isChewing ? "Take it out of his mouth!" : "Get to him and take it",
+            tone: isChewing ? "urgent" : "warning",
             countdownText,
             testIdentifier: "uh-oh-alert",
           }
         : {
             alertKey: "uh-oh",
             icon: "crayon",
-            title: `Mmm, ${mouthedObjectName}`,
+            title: isChewing ? `Mmm, ${itemName}` : `Grabbing the ${itemName}…`,
             detail: "Keep it until the timer runs out",
             tone: "cyrus",
             countdownText,
@@ -261,7 +273,7 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
             alertKey: "crying",
             icon: "tear",
             title: "WAAAH!",
-            detail: "Draining their morale",
+            detail: "Draining their sanity",
             tone: "cyrus",
             testIdentifier: "crying-alert",
           },
@@ -369,6 +381,9 @@ export interface TicketView {
   readonly rewardIcon: HudIconName;
   readonly rewardName: string;
   readonly isRunningOut: boolean;
+  /** The stakes, shown on every ticket so it's obvious chores are what keeps the parent sane: "+10" and "−10". */
+  readonly sanityGainText: string;
+  readonly sanityLossText: string;
 }
 
 /** Below this fraction of its time left, a ticket turns coral and nudges. */
@@ -389,6 +404,9 @@ export function describeTickets(gameState: GameState): TicketView[] {
       rewardIcon: powerUpPresentation[ticket.rewardPowerUp].icon,
       rewardName: `a ${powerUpDisplayNameFor(ticket.rewardPowerUp)}`,
       isRunningOut: timeFractionRemaining < ticketRunningOutFraction,
+      sanityGainText: `+${gameTuning.parentSanityGainedForFinishingTicket}`,
+      // A real minus sign (not a hyphen), so it reads at a glance on a small screen.
+      sanityLossText: `\u2212${gameTuning.parentSanityLostForMissedTicket}`,
     };
   });
 }
@@ -414,10 +432,13 @@ const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>>
   closeObject: "door",
   pullObjectDown: "alert",
   cleanUpObject: "broom",
-  putObjectInMouth: "crayon",
   climbOnto: "climb",
-  putClutterAway: "broom",
-  fishObjectOutOfMouth: "hands",
+  grabLooseItem: "crayon",
+  dumpOutLooseItemHome: "alert",
+  pickUpLooseItem: "hands",
+  putLooseItemAway: "broom",
+  dropCarriedLooseItem: "hands",
+  takeLooseItemFromCyrus: "hands",
   pickUpCyrus: "hands",
   rescueCyrusOffFurniture: "hands",
   putCyrusDown: "hands",
@@ -431,8 +452,12 @@ const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>>
 const actionLabels: Readonly<Partial<Record<AvailableInteraction["action"], string>>> = {
   closeObject: "Close it",
   cleanUpObject: "Clean up",
-  putClutterAway: "Put away",
-  fishObjectOutOfMouth: "Fish it out!",
+  pickUpLooseItem: "Pick up",
+  putLooseItemAway: "Put away",
+  grabLooseItem: "Grab it!",
+  dumpOutLooseItemHome: "Dump it!",
+  dropCarriedLooseItem: "Drop it",
+  takeLooseItemFromCyrus: "Take it!",
   pickUpCyrus: "Pick up",
   rescueCyrusOffFurniture: "Rescue!",
   putCyrusDown: "Put down",
@@ -442,7 +467,7 @@ const actionLabels: Readonly<Partial<Record<AvailableInteraction["action"], stri
 
 /** Safety first: these turn the big button coral, because a boo-boo is seconds away. */
 const emergencyActions: ReadonlySet<AvailableInteraction["action"]> = new Set([
-  "fishObjectOutOfMouth",
+  "takeLooseItemFromCyrus",
   "rescueCyrusOffFurniture",
 ]);
 
@@ -523,8 +548,8 @@ export function describeCyrusAbilityButtons(gameState: GameState): AbilityButton
   });
 }
 
-/** Morale at or below this makes a held coffee glow. */
-const coffeeHighlightMoraleThreshold = 35;
+/** Sanity at or below this makes a held coffee glow. */
+const coffeeHighlightSanityThreshold = 35;
 
 /**
  * The parent's arc: Pick up (or Put down / Rescue) and the three power-up slots. Pass the game
@@ -589,7 +614,7 @@ export function describeParentArcButtons(
     }
     const isTheRightMoment =
       (slotStatus.powerUpType === "pacifier" && cyrusStatus.isCrying) ||
-      (slotStatus.powerUpType === "fancyCoffee" && gameStateFromThisPhone.parentMorale <= coffeeHighlightMoraleThreshold) ||
+      (slotStatus.powerUpType === "fancyCoffee" && gameStateFromThisPhone.parentSanity <= coffeeHighlightSanityThreshold) ||
       ((slotStatus.powerUpType === "highChair" || slotStatus.powerUpType === "playpen") && cyrusStatus.isBeingCarried) ||
       (slotStatus.powerUpType === "squeakyToy" && cyrusStatus.gremlinSpeedBurstMillisecondsRemaining > 0);
     return {
@@ -652,7 +677,7 @@ const roundEndReasonText: Readonly<
 > = {
   cyrusFellAsleepSafely: { parent: "Cyrus fell asleep safe and sound.", cyrus: "Nap time. The parent kept you safe." },
   tooManyBooBoos: { parent: "Three boo-boos. Cyrus wins this one.", cyrus: "Three boo-boos. The nap is cancelled." },
-  parentMoraleRanOut: { parent: "You ran out of steam.", cyrus: "The parent is face-down on the couch." },
+  parentSanityRanOut: { parent: "You ran out of steam.", cyrus: "The parent is face-down on the couch." },
   parentForfeitedByDisconnecting: { parent: "Your phone lost connection.", cyrus: "The parent's phone lost connection." },
   cyrusForfeitedByDisconnecting: { parent: "Cyrus's phone lost connection.", cyrus: "Your phone lost connection." },
   parentLeftTheGame: { parent: "You left the game.", cyrus: "The parent left the game." },
@@ -671,7 +696,273 @@ export function describeRoundResult(gameState: GameState, viewerRole: PlayerRole
     stats: [
       { statKey: "boo-boos", value: `${gameState.booBooCount}/${gameTuning.booBooCountThatEndsTheRound}`, caption: "Boo-boos" },
       { statKey: "chores", value: String(gameState.completedTicketCount), caption: "Chores done" },
-      { statKey: "morale", value: `${Math.round(Math.max(0, gameState.parentMorale))}%`, caption: "Morale left" },
+      { statKey: "sanity", value: `${Math.round(Math.max(0, gameState.parentSanity))}%`, caption: "Sanity left" },
     ],
   };
+}
+
+// ---------------------------------------------------------------- progress over a character's head
+
+export interface ProgressOverCharacterView {
+  readonly label: string;
+  /** Progress at the moment of this snapshot (the client creeps it forward between snapshots). */
+  readonly fractionAtSnapshot: number;
+  /** True for holds, which fill at real time between snapshots; false for press-counting escapes. */
+  readonly fillsOverTime: boolean;
+  readonly millisecondsRequired: number;
+  /** Danger bars (Cyrus wobbling or chewing something) are coral and pulse, so the parent spots them across the room. */
+  readonly isDanger: boolean;
+}
+
+const taskActivityLabels: Readonly<Record<string, string>> = {
+  rinsing: "Rinsing",
+  loading: "Loading",
+  chopping: "Chopping",
+  stirring: "Stirring",
+  warming: "Warming",
+  tying: "Tying up",
+  talking: "On a call",
+  grabbing: "Grabbing",
+};
+
+/**
+ * The small labelled bar over a character's head: the parent while holding a chore step,
+ * soothing or changing; Cyrus while escaping the high chair, playpen or squeaky toy.
+ */
+export function describeProgressOverCharacter(gameState: GameState, characterRole: PlayerRole): ProgressOverCharacterView | null {
+  if (characterRole === "parent") {
+    const heldInteraction = gameState.parentStatus.heldInteraction;
+    if (!heldInteraction || heldInteraction.millisecondsRequired <= 0) {
+      return null;
+    }
+    let label = "Working";
+    if (heldInteraction.action === "sootheCyrus") {
+      label = "Soothing";
+    } else if (heldInteraction.action === "changeDiaper") {
+      label = "Changing";
+    } else if (heldInteraction.action === "doTaskStep") {
+      const ticketAtThisStation = gameState.taskTickets.find(
+        (ticket) => getNextStepOfTicket(ticket)?.stationIdentifier === heldInteraction.targetIdentifier,
+      );
+      const nextStep = ticketAtThisStation ? getNextStepOfTicket(ticketAtThisStation) : undefined;
+      label = (nextStep && taskActivityLabels[nextStep.activityAnimation]) ?? "Working";
+    }
+    return {
+      label,
+      fractionAtSnapshot: Math.min(1, heldInteraction.millisecondsHeld / heldInteraction.millisecondsRequired),
+      fillsOverTime: true,
+      millisecondsRequired: heldInteraction.millisecondsRequired,
+      isDanger: false,
+    };
+  }
+
+  // Over Cyrus: danger first (chewing, grabbing, wobbling), then escaping a container.
+  const { itemInCyrusHands, climbingObjectIdentifier, wobbleMeterFraction } = gameState.cyrusStatus;
+  if (itemInCyrusHands) {
+    const stageDurationInMilliseconds =
+      itemInCyrusHands.stage === "grabbing"
+        ? gameTuning.cyrusGrabDurationInMilliseconds
+        : gameTuning.uhOhTimerDurationInMilliseconds;
+    return {
+      label: itemInCyrusHands.stage === "grabbing" ? "Grabbing…" : "Chewing!",
+      fractionAtSnapshot: Math.min(1, Math.max(0, 1 - itemInCyrusHands.millisecondsLeftInStage / stageDurationInMilliseconds)),
+      fillsOverTime: true,
+      millisecondsRequired: stageDurationInMilliseconds,
+      isDanger: true,
+    };
+  }
+  if (climbingObjectIdentifier !== null) {
+    return {
+      label: "Wobbling!",
+      fractionAtSnapshot: wobbleMeterFraction,
+      fillsOverTime: true,
+      millisecondsRequired: gameTuning.wobbleMeterFillDurationInMilliseconds,
+      isDanger: true,
+    };
+  }
+  const containment = gameState.cyrusStatus.containment;
+  if (!containment) {
+    return null;
+  }
+  const pressesNeeded = {
+    squeakyToy: gameTuning.squeakyToyEscapePresses,
+    highChair: gameTuning.highChairEscapePresses,
+    playpen: gameTuning.playpenEscapePresses,
+  }[containment.containmentKind];
+  return {
+    label: "Escaping",
+    fractionAtSnapshot: Math.min(1, Math.max(0, 1 - containment.escapePressesRemaining / pressesNeeded)),
+    fillsOverTime: false,
+    millisecondsRequired: 0,
+    isDanger: false,
+  };
+}
+
+// ---------------------------------------------------------------- sanity pop-ups
+
+export interface SanityChangeView {
+  /** "+10" or "−10" (with a real minus sign). */
+  readonly amountText: string;
+  /** Why it changed, in two or three words: "Chore done", "Chore missed", "Boo-boo". */
+  readonly reasonText: string;
+  readonly isGain: boolean;
+}
+
+/**
+ * Steady drains (mess, crying) move sanity a fraction of a point per snapshot; anything
+ * bigger than this between two snapshots is a one-off event worth a pop-up.
+ */
+const smallestSanityChangeWorthAPopUp = 1.5;
+
+/**
+ * A floating "+10 Chore done" / "−10 Chore missed" by the sanity bar, so players connect
+ * what they did (or didn't do) with the bar moving. Null when nothing notable happened.
+ */
+export function describeSanityChange(previousGameState: GameState, nextGameState: GameState): SanityChangeView | null {
+  const sanityChange = nextGameState.parentSanity - previousGameState.parentSanity;
+  if (Math.abs(sanityChange) < smallestSanityChangeWorthAPopUp) {
+    return null;
+  }
+  const isGain = sanityChange > 0;
+  const roundedChange = Math.round(Math.abs(sanityChange));
+  const newHappenings = nextGameState.recentHappenings.filter(
+    (happening) => happening.happeningNumber > (previousGameState.recentHappenings.at(-1)?.happeningNumber ?? 0),
+  );
+  const putAwayCount = (gameState: GameState) =>
+    gameState.looseItems.filter((looseItem) => looseItem.whereabouts.kind === "putAway").length;
+
+  let reasonText = isGain ? "Feeling better" : "Ugh";
+  if (nextGameState.completedTicketCount > previousGameState.completedTicketCount) {
+    reasonText = "Chore done";
+  } else if (newHappenings.some((happening) => happening.description.startsWith("Missed"))) {
+    reasonText = "Chore missed";
+  } else if (nextGameState.booBooCount > previousGameState.booBooCount) {
+    reasonText = "Boo-boo";
+  } else if (newHappenings.some((happening) => happening.description.startsWith("CRASH"))) {
+    reasonText = "Something broke";
+  } else if (putAwayCount(nextGameState) > putAwayCount(previousGameState)) {
+    reasonText = "Tidied";
+  } else if (previousGameState.cyrusStatus.itemInCyrusHands !== null && nextGameState.cyrusStatus.itemInCyrusHands === null) {
+    reasonText = "Saved it";
+  } else if (previousGameState.cyrusStatus.isCrying && !nextGameState.cyrusStatus.isCrying) {
+    reasonText = "Calm again";
+  } else if (previousGameState.cyrusStatus.hasDirtyDiaper && !nextGameState.cyrusStatus.hasDirtyDiaper) {
+    reasonText = "Fresh diaper";
+  }
+  return {
+    amountText: `${isGain ? "+" : "\u2212"}${roundedChange}`,
+    reasonText,
+    isGain,
+  };
+}
+
+// ---------------------------------------------------------------- wayfinding
+
+export type WayfindingTone = "danger" | "home" | "chore";
+
+export interface WayfindingTargetView {
+  /** Stable across snapshots, so the client can animate one marker per target. */
+  readonly targetKey: string;
+  /** Where to point: a spot on the floor plan, or a character (the client knows exactly where they're drawn). */
+  readonly target:
+    | { readonly kind: "floorSpot"; readonly position: FloorPosition; readonly heightInMetres: number }
+    | { readonly kind: "character"; readonly role: PlayerRole };
+  /** What to do there, in a couple of words: "Take it!", "Toy box", "Sink". */
+  readonly label: string;
+  readonly tone: WayfindingTone;
+}
+
+function describeObjectAsWayfindingSpot(
+  objectIdentifier: string,
+): { readonly kind: "floorSpot"; readonly position: FloorPosition; readonly heightInMetres: number } | null {
+  const objectDefinition = getInteractiveObjectDefinition(objectIdentifier);
+  if (!objectDefinition || !("footprint" in objectDefinition)) {
+    return null;
+  }
+  return { kind: "floorSpot", position: objectDefinition.footprint.centre, heightInMetres: objectDefinition.heightInMetres };
+}
+
+/**
+ * Where the parent should go next, as markers in the room (and arrows at the screen edge
+ * when they're off-screen). At most two: Cyrus when he's in danger, plus the one thing the
+ * parent is working towards (the home of what they're carrying, the changing table, or
+ * the next station of their oldest chore). Cyrus's phone gets none: finding mischief is his game.
+ */
+export function describeWayfindingTargets(gameState: GameState, viewerRole: PlayerRole): WayfindingTargetView[] {
+  if (viewerRole !== "parent" || (gameState.phase !== "cyrusAwake" && gameState.phase !== "tidyUpRush")) {
+    return [];
+  }
+  const { cyrusStatus, parentStatus } = gameState;
+  const targets: WayfindingTargetView[] = [];
+
+  if (gameState.phase === "cyrusAwake" && !cyrusStatus.isBeingCarried) {
+    if (cyrusStatus.itemInCyrusHands) {
+      targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Take it!", tone: "danger" });
+    } else if (cyrusStatus.climbingObjectIdentifier !== null) {
+      targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Rescue!", tone: "danger" });
+    }
+  }
+
+  if (parentStatus.carriedLooseItemIdentifier !== null) {
+    const homeIdentifier = getLooseItemDefinition(parentStatus.carriedLooseItemIdentifier)?.homeIdentifier;
+    const homeSpot = homeIdentifier ? describeObjectAsWayfindingSpot(homeIdentifier) : null;
+    if (homeIdentifier && homeSpot) {
+      targets.push({
+        targetKey: `home:${homeIdentifier}`,
+        target: homeSpot,
+        label: capitalise(getLooseItemHomeDefinition(homeIdentifier)?.displayName ?? "Put away"),
+        tone: "home",
+      });
+    }
+    return targets;
+  }
+
+  if (cyrusStatus.isBeingCarried && cyrusStatus.hasDirtyDiaper) {
+    const changingTableSpot = describeObjectAsWayfindingSpot("nurseryChangingTable");
+    if (changingTableSpot) {
+      targets.push({ targetKey: "changingTable", target: changingTableSpot, label: "Change him", tone: "home" });
+    }
+    return targets;
+  }
+
+  // Hands free: point at the next step of the oldest chore (the one closest to running out).
+  // With no chores yet (the tidy-up rush), point at the nearest mess on the floor instead.
+  if (gameState.taskTickets.length === 0) {
+    const parentPosition = gameState.playerPositions.parent;
+    let nearestMess: { readonly looseItemIdentifier: string; readonly position: FloorPosition } | null = null;
+    for (const looseItem of gameState.looseItems) {
+      if (looseItem.whereabouts.kind !== "onFloor") {
+        continue;
+      }
+      const candidatePosition = looseItem.whereabouts.position;
+      if (
+        !nearestMess ||
+        Math.hypot(candidatePosition.x - parentPosition.x, candidatePosition.z - parentPosition.z) <
+          Math.hypot(nearestMess.position.x - parentPosition.x, nearestMess.position.z - parentPosition.z)
+      ) {
+        nearestMess = { looseItemIdentifier: looseItem.looseItemIdentifier, position: candidatePosition };
+      }
+    }
+    if (nearestMess) {
+      targets.push({
+        targetKey: `mess:${nearestMess.looseItemIdentifier}`,
+        target: { kind: "floorSpot", position: nearestMess.position, heightInMetres: 0 },
+        label: `Tidy the ${getLooseItemDisplayName(nearestMess.looseItemIdentifier)}`,
+        tone: "home",
+      });
+    }
+    return targets;
+  }
+  const oldestTicket = gameState.taskTickets[0];
+  const nextStep = oldestTicket ? getNextStepOfTicket(oldestTicket) : undefined;
+  const stationSpot = nextStep ? describeObjectAsWayfindingSpot(nextStep.stationIdentifier) : null;
+  if (oldestTicket && nextStep && stationSpot) {
+    targets.push({
+      targetKey: `chore:${oldestTicket.ticketNumber}:${oldestTicket.completedStepCount}`,
+      target: stationSpot,
+      label: nextStep.buttonLabel,
+      tone: "chore",
+    });
+  }
+  return targets;
 }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   advanceGameClock,
-  changeParentMorale,
+  changeParentSanity,
   createInitialGameState,
   gameTuning,
-  getParentMoraleSpeedBand,
+  getParentSanitySpeedBand,
   recordBooBoo,
   startRound,
 } from "./index.ts";
@@ -43,14 +43,14 @@ describe("round phases", () => {
 });
 
 describe("boo-boos", () => {
-  it("costs the parent morale for each boo-boo", () => {
+  it("costs the parent sanity for each boo-boo", () => {
     const afterOneBooBoo = recordBooBoo(createStateWithCyrusJustAwake());
     expect(afterOneBooBoo.booBooCount).toBe(1);
-    expect(afterOneBooBoo.parentMorale).toBe(gameTuning.startingParentMorale - gameTuning.parentMoraleLostPerBooBoo);
+    expect(afterOneBooBoo.parentSanity).toBe(gameTuning.startingParentSanity - gameTuning.parentSanityLostPerBooBoo);
   });
 
   it("ends the round immediately with a Cyrus win at 3 boo-boos", () => {
-    const afterThreeBooBoos = recordBooBoo(recordBooBoo(recordBooBoo(changeParentMorale(createStateWithCyrusJustAwake(), 100))));
+    const afterThreeBooBoos = recordBooBoo(recordBooBoo(recordBooBoo(changeParentSanity(createStateWithCyrusJustAwake(), 100))));
     expect(afterThreeBooBoos.phase).toBe("finished");
     expect(afterThreeBooBoos.winningRole).toBe("cyrus");
     expect(afterThreeBooBoos.roundEndReason).toBe("tooManyBooBoos");
@@ -62,15 +62,15 @@ describe("boo-boos", () => {
   });
 });
 
-describe("parent morale", () => {
+describe("parent sanity", () => {
   it("is clamped between 0 and 100", () => {
-    expect(changeParentMorale(createStateWithCyrusJustAwake(), 500).parentMorale).toBe(100);
+    expect(changeParentSanity(createStateWithCyrusJustAwake(), 500).parentSanity).toBe(100);
   });
 
   it("ends the round with a Cyrus win when it hits zero", () => {
-    const brokenParentState = changeParentMorale(createStateWithCyrusJustAwake(), -1_000);
+    const brokenParentState = changeParentSanity(createStateWithCyrusJustAwake(), -1_000);
     expect(brokenParentState.winningRole).toBe("cyrus");
-    expect(brokenParentState.roundEndReason).toBe("parentMoraleRanOut");
+    expect(brokenParentState.roundEndReason).toBe("parentSanityRanOut");
   });
 
   it.each([
@@ -82,7 +82,7 @@ describe("parent morale", () => {
     [20, 0.85],
     [19, 0.7],
     [0, 0.7],
-  ])("morale %i gives a %f× speed multiplier", (parentMorale, expectedSpeedMultiplier) => {
-    expect(getParentMoraleSpeedBand(parentMorale).speedMultiplier).toBe(expectedSpeedMultiplier);
+  ])("sanity %i gives a %f× speed multiplier", (parentSanity, expectedSpeedMultiplier) => {
+    expect(getParentSanitySpeedBand(parentSanity).speedMultiplier).toBe(expectedSpeedMultiplier);
   });
 });

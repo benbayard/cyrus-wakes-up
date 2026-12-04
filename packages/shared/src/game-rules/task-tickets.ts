@@ -9,23 +9,23 @@ import {
   type TaskTicket,
   type TaskType,
 } from "./game-state.ts";
-import { changeParentMorale, getParentMoraleSpeedBand } from "./round-rules.ts";
+import { changeParentSanity, getParentSanitySpeedBand } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
 
 /**
  * The parent's household jobs, Overcooked-style. Tickets arrive on a rail with their own
  * countdown; each is a short chain of steps at different stations. Finishing a ticket in
- * time earns the power-up shown on it; letting it run out costs morale.
+ * time earns the power-up shown on it; letting it run out costs sanity.
  *
  * Steps with a hold duration are done by holding the context button at the station
- * (the progress bar fills faster when morale is high); steps with 0 are a single tap.
+ * (the progress bar fills faster when sanity is high); steps with 0 are a single tap.
  */
 
 export interface TaskStepDefinition {
   readonly stationIdentifier: string;
   /** Shown on the context button, e.g. "Chop veggies". */
   readonly buttonLabel: string;
-  /** 0 for a tap; otherwise how long to hold at normal morale. */
+  /** 0 for a tap; otherwise how long to hold at normal sanity. */
   readonly baseHoldDurationInMilliseconds: number;
   /** What the parent is carrying to the next station after this step (shown in the HUD), if anything. */
   readonly carriedItemAfterStep: string | null;
@@ -175,7 +175,7 @@ export function getItemsTheParentIsCarrying(gameState: GameState): string[] {
 
 /** Holding a task step goes faster in a good mood and slower when frazzled. */
 export function getTaskStepHoldDuration(gameState: GameState, taskStep: TaskStepDefinition): number {
-  return Math.round(taskStep.baseHoldDurationInMilliseconds / getParentMoraleSpeedBand(gameState.parentMorale).speedMultiplier);
+  return Math.round(taskStep.baseHoldDurationInMilliseconds / getParentSanitySpeedBand(gameState.parentSanity).speedMultiplier);
 }
 
 function drawRandomFraction(gameState: GameState): { readonly randomFraction: number; readonly gameState: GameState } {
@@ -215,7 +215,7 @@ export function addRandomTaskTicket(gameState: GameState): GameState {
 export function advanceTaskTickets(gameState: GameState, elapsedMilliseconds: number): GameState {
   let updatedState: GameState = gameState;
 
-  // Count down open tickets; expired ones cost morale.
+  // Count down open tickets; expired ones cost sanity.
   const expiredTickets = updatedState.taskTickets.filter((taskTicket) => taskTicket.millisecondsRemaining <= elapsedMilliseconds);
   updatedState = {
     ...updatedState,
@@ -225,7 +225,7 @@ export function advanceTaskTickets(gameState: GameState, elapsedMilliseconds: nu
   };
   for (const expiredTicket of expiredTickets) {
     updatedState = addRecentHappening(
-      changeParentMorale(updatedState, -gameTuning.parentMoraleLostForMissedTicket),
+      changeParentSanity(updatedState, -gameTuning.parentSanityLostForMissedTicket),
       `Missed: ${taskDefinitions[expiredTicket.taskType].displayName.toLowerCase()}.`,
     );
     if (updatedState.phase === "finished") {
@@ -307,16 +307,16 @@ export function completeTaskStep(gameState: GameState, ticketNumber: number): Ga
     };
   }
 
-  // Finished on time: morale, and the power-up shown on the ticket.
+  // Finished on time: sanity, and the power-up shown on the ticket.
   const { powerUpSlots, wasAdded } = addPowerUpToSlots(gameState.parentStatus.powerUpSlots, taskTicket.rewardPowerUp);
-  const finishedState = changeParentMorale(
+  const finishedState = changeParentSanity(
     {
       ...gameState,
       taskTickets: gameState.taskTickets.filter((openTicket) => openTicket.ticketNumber !== ticketNumber),
       completedTicketCount: gameState.completedTicketCount + 1,
       parentStatus: { ...gameState.parentStatus, powerUpSlots },
     },
-    gameTuning.parentMoraleGainedForFinishingTicket,
+    gameTuning.parentSanityGainedForFinishingTicket,
   );
   return addRecentHappening(
     finishedState,

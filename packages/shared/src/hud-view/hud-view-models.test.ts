@@ -19,8 +19,11 @@ import {
   describeLatestHappening,
   describeNapClock,
   describeParentArcButtons,
+  describeProgressOverCharacter,
   describeRoundResult,
+  describeSanityChange,
   describeTickets,
+  describeWayfindingTargets,
   maximumShortReasonLength,
   shortenReason,
 } from "./index.ts";
@@ -97,8 +100,7 @@ describe("alerts", () => {
         isCrying: true,
         hasDirtyDiaper: true,
         dirtyDiaperMillisecondsElapsed: gameTuning.dirtyDiaperMillisecondsBeforeBooBoo / 4,
-        mouthedObjectIdentifier: "livingRoomCrayon",
-        uhOhMillisecondsRemaining: 2_400,
+        itemInCyrusHands: { looseItemIdentifier: "livingRoomCrayon", stage: "chewing", millisecondsLeftInStage: 2_400 },
       },
     };
     const alerts = describeAlerts(busyState, "parent");
@@ -138,6 +140,8 @@ describe("chore tickets", () => {
         rewardIcon: "pacifier",
         rewardName: "a pacifier",
         isRunningOut: true,
+        sanityGainText: "+10",
+        sanityLossText: "\u221210",
       },
     ]);
   });
@@ -152,16 +156,16 @@ describe("the action arc", () => {
       state: "idle",
       isHoldAction: false,
     });
-    const fishOut: AvailableInteraction = {
-      action: "fishObjectOutOfMouth",
-      targetIdentifier: "livingRoomCrayon",
-      buttonLabel: "Fish out the crayon!",
+    const takeItFromCyrus: AvailableInteraction = {
+      action: "takeLooseItemFromCyrus",
+      targetIdentifier: null,
+      buttonLabel: "Take the crayon!",
       priority: 0,
       holdDurationInMilliseconds: null,
       inputSlot: "contextButton",
       distanceInMetres: 0.5,
     };
-    expect(describeActionButton(fishOut, awakeState)).toMatchObject({ label: "Fish it out!", state: "emergency" });
+    expect(describeActionButton(takeItFromCyrus, awakeState)).toMatchObject({ label: "Take it!", state: "emergency" });
   });
 
   it("labels soothing as a short hold action", () => {
@@ -240,7 +244,7 @@ describe("the action arc", () => {
 
   it("shortens long reasons and leaves short ones alone", () => {
     expect(shortenReason("Pick Cyrus up first")).toBe("Hold him");
-    expect(shortenReason("Morale boost")).toBe("Morale boost");
+    expect(shortenReason("Sanity boost")).toBe("Sanity boost");
     expect(shortenReason("A very long reason nobody wrote a short form for").length).toBe(maximumShortReasonLength);
   });
 });
@@ -266,7 +270,7 @@ describe("the result card", () => {
       roundEndReason: "cyrusFellAsleepSafely",
       booBooCount: 2,
       completedTicketCount: 4,
-      parentMorale: 38.4,
+      parentSanity: 38.4,
     };
     expect(describeRoundResult(finishedState, "parent")).toEqual({
       hasWon: true,
@@ -275,7 +279,7 @@ describe("the result card", () => {
       stats: [
         { statKey: "boo-boos", value: "2/3", caption: "Boo-boos" },
         { statKey: "chores", value: "4", caption: "Chores done" },
-        { statKey: "morale", value: "38%", caption: "Morale left" },
+        { statKey: "sanity", value: "38%", caption: "Sanity left" },
       ],
     });
     expect(describeRoundResult(finishedState, "cyrus")).toMatchObject({
@@ -284,5 +288,179 @@ describe("the result card", () => {
       reason: "Nap time. The parent kept you safe.",
     });
     expect(describeRoundResult(createAwakeState(), "parent")).toBeNull();
+  });
+});
+
+describe("progress over a character's head", () => {
+  it("labels the parent's hold by what they're doing, and Cyrus's escape by presses", () => {
+    const awakeState = createAwakeState();
+    const choppingState: GameState = {
+      ...awakeState,
+      taskTickets: [
+        {
+          ticketNumber: 1,
+          taskType: "chopVegetables",
+          completedStepCount: 1,
+          millisecondsRemaining: 20_000,
+          rewardPowerUp: "cabinetLock",
+        },
+      ],
+      parentStatus: {
+        ...awakeState.parentStatus,
+        heldInteraction: {
+          action: "doTaskStep",
+          targetIdentifier: "kitchenCuttingBoard",
+          millisecondsHeld: 500,
+          millisecondsRequired: 2_000,
+        },
+      },
+    };
+    expect(describeProgressOverCharacter(choppingState, "parent")).toEqual({
+      label: "Chopping",
+      fractionAtSnapshot: 0.25,
+      fillsOverTime: true,
+      millisecondsRequired: 2_000,
+      isDanger: false,
+    });
+    expect(describeProgressOverCharacter(choppingState, "cyrus")).toBeNull();
+
+    const escapingState: GameState = {
+      ...awakeState,
+      cyrusStatus: {
+        ...awakeState.cyrusStatus,
+        containment: {
+          containmentKind: "highChair",
+          escapePressesRemaining: gameTuning.highChairEscapePresses / 2,
+          millisecondsRemaining: 5_000,
+          position: { x: 4, z: 3 },
+        },
+      },
+    };
+    expect(describeProgressOverCharacter(escapingState, "cyrus")).toMatchObject({
+      label: "Escaping",
+      fractionAtSnapshot: 0.5,
+      fillsOverTime: false,
+    });
+  });
+
+  it("shows danger over Cyrus: grabbing, then chewing, and wobbling on furniture", () => {
+    const awakeState = createAwakeState();
+    const withCyrus = (cyrusChanges: Partial<GameState["cyrusStatus"]>): GameState => ({
+      ...awakeState,
+      cyrusStatus: { ...awakeState.cyrusStatus, ...cyrusChanges },
+    });
+    expect(
+      describeProgressOverCharacter(
+        withCyrus({
+          itemInCyrusHands: { looseItemIdentifier: "hallwaySock", stage: "grabbing", millisecondsLeftInStage: 1_500 },
+        }),
+        "cyrus",
+      ),
+    ).toMatchObject({ label: "Grabbing…", fractionAtSnapshot: 0.25, isDanger: true });
+    expect(
+      describeProgressOverCharacter(
+        withCyrus({ itemInCyrusHands: { looseItemIdentifier: "hallwaySock", stage: "chewing", millisecondsLeftInStage: 1_000 } }),
+        "cyrus",
+      ),
+    ).toMatchObject({ label: "Chewing!", fractionAtSnapshot: 0.8, isDanger: true });
+    expect(
+      describeProgressOverCharacter(
+        withCyrus({ climbingObjectIdentifier: "livingRoomCouch", wobbleMeterFraction: 0.6 }),
+        "cyrus",
+      ),
+    ).toMatchObject({ label: "Wobbling!", fractionAtSnapshot: 0.6, isDanger: true, fillsOverTime: true });
+  });
+});
+
+describe("sanity pop-ups", () => {
+  it("names chores as the reason sanity jumps, and ignores the slow drains", () => {
+    const awakeState = createAwakeState();
+    const choreDoneState: GameState = {
+      ...awakeState,
+      parentSanity: awakeState.parentSanity + gameTuning.parentSanityGainedForFinishingTicket,
+      completedTicketCount: awakeState.completedTicketCount + 1,
+    };
+    expect(describeSanityChange(awakeState, choreDoneState)).toEqual({
+      amountText: "+10",
+      reasonText: "Chore done",
+      isGain: true,
+    });
+
+    const choreMissedState: GameState = {
+      ...awakeState,
+      parentSanity: awakeState.parentSanity - gameTuning.parentSanityLostForMissedTicket,
+      recentHappenings: [
+        ...awakeState.recentHappenings,
+        { happeningNumber: (awakeState.recentHappenings.at(-1)?.happeningNumber ?? 0) + 1, description: "Missed: Make a bottle" },
+      ],
+    };
+    expect(describeSanityChange(awakeState, choreMissedState)).toEqual({
+      amountText: "\u221210",
+      reasonText: "Chore missed",
+      isGain: false,
+    });
+
+    expect(describeSanityChange(awakeState, { ...awakeState, parentSanity: awakeState.parentSanity - 0.2 })).toBeNull();
+  });
+});
+
+describe("wayfinding", () => {
+  it("points the parent at the oldest chore's next station, then at the home of what they're carrying", () => {
+    const awakeState: GameState = {
+      ...createAwakeState(),
+      taskTickets: [
+        {
+          ticketNumber: 4,
+          taskType: "loadDishwasher",
+          completedStepCount: 0,
+          millisecondsRemaining: 20_000,
+          rewardPowerUp: "pacifier",
+        },
+      ],
+    };
+    expect(describeWayfindingTargets(awakeState, "parent")).toEqual([
+      expect.objectContaining({ targetKey: "chore:4:0", label: "Rinse dishes", tone: "chore" }),
+    ]);
+    expect(describeWayfindingTargets(awakeState, "cyrus")).toEqual([]);
+
+    const carryingState: GameState = {
+      ...awakeState,
+      looseItems: [{ looseItemIdentifier: "hallwaySock", whereabouts: { kind: "carriedByParent" } }],
+      parentStatus: { ...awakeState.parentStatus, carriedLooseItemIdentifier: "hallwaySock" },
+    };
+    expect(describeWayfindingTargets(carryingState, "parent")).toEqual([
+      expect.objectContaining({ targetKey: "home:nurseryLaundryHamper", label: "Hamper", tone: "home" }),
+    ]);
+  });
+
+  it("with no chores yet, points at the nearest mess on the floor", () => {
+    const tidyUpState: GameState = {
+      ...startRound(createInitialGameState({ randomSeed: 7 })),
+      playerPositions: { parent: { x: 3.4, z: 3.6 }, cyrus: { x: 2, z: 8 } },
+      looseItems: [
+        { looseItemIdentifier: "hallwaySock", whereabouts: { kind: "onFloor", position: { x: 7.5, z: 5.5 } } },
+        { looseItemIdentifier: "livingRoomCrayon", whereabouts: { kind: "onFloor", position: { x: 3.4, z: 4.3 } } },
+      ],
+    };
+    expect(describeWayfindingTargets(tidyUpState, "parent")).toEqual([
+      expect.objectContaining({ targetKey: "mess:livingRoomCrayon", label: "Tidy the crayon" }),
+    ]);
+  });
+
+  it("puts Cyrus first when he's grabbing something", () => {
+    const awakeState = createAwakeState();
+    const grabbingState: GameState = {
+      ...awakeState,
+      cyrusStatus: {
+        ...awakeState.cyrusStatus,
+        itemInCyrusHands: { looseItemIdentifier: "livingRoomCrayon", stage: "grabbing", millisecondsLeftInStage: 1_000 },
+      },
+    };
+    expect(describeWayfindingTargets(grabbingState, "parent")[0]).toEqual({
+      targetKey: "cyrus",
+      target: { kind: "character", role: "cyrus" },
+      label: "Take it!",
+      tone: "danger",
+    });
   });
 });

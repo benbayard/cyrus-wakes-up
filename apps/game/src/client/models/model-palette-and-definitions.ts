@@ -2,7 +2,6 @@ import {
   type ClimbableObjectDefinition,
   getInteractiveObjectDefinition,
   type InteractiveObjectDefinition,
-  type MouthableObjectDefinition,
   type OpenableObjectDefinition,
   type SolidFurnitureDefinition,
   type StationObjectDefinition,
@@ -23,6 +22,8 @@ export const gameplayHighlightColors = {
   cyrusIsClimbingHereGlowStrength: 0.55,
   /** The pulsing ring under small things Cyrus could put in his mouth. */
   mouthableWarningRing: "#fff1a8",
+  /** Where the parent is headed (a chore station, the home of what they carry): a calm mint. */
+  wayfindingDestination: "#7ef0c4",
 } as const;
 
 /** A shared, friendly palette for the "bright, toy-like" art direction. */
@@ -71,8 +72,6 @@ export const requireOpenableDefinition = (objectIdentifier: string): OpenableObj
   requireDefinitionOfKind(objectIdentifier, "openable");
 export const requireTippableDefinition = (objectIdentifier: string): TippableObjectDefinition =>
   requireDefinitionOfKind(objectIdentifier, "tippable");
-export const requireMouthableDefinition = (objectIdentifier: string): MouthableObjectDefinition =>
-  requireDefinitionOfKind(objectIdentifier, "mouthable");
 export const requireSolidFurnitureDefinition = (objectIdentifier: string): SolidFurnitureDefinition =>
   requireDefinitionOfKind(objectIdentifier, "solidFurniture");
 

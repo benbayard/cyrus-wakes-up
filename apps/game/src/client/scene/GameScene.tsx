@@ -15,16 +15,16 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import type { DirectionalLight, Group, Object3D } from "three";
 import { Vector3 } from "three";
+import { getCameraShakeOffset } from "../effects/game-feel.ts";
 import { getCombinedMovementVector } from "../input/movement-input.ts";
 import { liveMovementState, useGameClientStore } from "../state/game-client-store.ts";
 import { ActivityAnimations } from "./ActivityAnimations.tsx";
 import { ApartmentGreybox } from "./ApartmentGreybox.tsx";
 import { FurnitureGreybox, getCyrusStandingHeight } from "./FurnitureGreybox.tsx";
+import { LooseItemsOnTheFloor } from "./LooseItems.tsx";
 import { PlayerAvatar } from "./PlayerAvatar.tsx";
-import { ProgressBarAboveCharacter } from "./ProgressBarAboveCharacter.tsx";
-
-/** Shared empty list so the store selector returns the same value until clutter actually arrives. */
-const noClutterYet: readonly never[] = [];
+import { TrackCharacterHeadOnScreen } from "./ProgressBarAboveCharacter.tsx";
+import { WayfindingInScene } from "./WayfindingInScene.tsx";
 
 /** Roughly how wide each character is, for sliding along furniture. */
 /** Longest frame we simulate in full; anything longer (a tab coming back from the background) is cut short. */
@@ -48,7 +48,6 @@ function getCyrusDrawingHeight(gameState: GameState | null): number {
 const remotePlayerInterpolationDelayInMilliseconds = 100;
 
 export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
-  const clutterItems = useGameClientStore((state) => state.latestGameState?.clutterItems ?? noClutterYet);
   const opponentRole: PlayerRole = myRole === "parent" ? "cyrus" : "parent";
 
   return (
@@ -56,11 +55,13 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
       <color attach="background" args={["#2b2240"]} />
       <hemisphereLight args={["#fff6e8", "#5a4a6e", 1.1]} />
       <ApartmentSunlight />
-      <ApartmentGreybox clutterItems={clutterItems} />
+      <ApartmentGreybox />
+      <LooseItemsOnTheFloor />
       <FurnitureGreybox />
       <ActivityAnimations />
       <LocallyControlledPlayer myRole={myRole} />
       <InterpolatedRemotePlayer opponentRole={opponentRole} />
+      <WayfindingInScene myRole={myRole} />
     </Canvas>
   );
 }
@@ -173,13 +174,17 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
     );
     camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-secondsSinceLastFrame * 6));
     cameraLookTarget.current.set(liveMovementState.localPlayerPosition.x, 0.4, liveMovementState.localPlayerPosition.z);
+    // A boo-boo or a roar jolts the view; the jitter is applied to where we look, so the follow stays smooth.
+    const shakeOffset = getCameraShakeOffset(performance.now());
+    cameraLookTarget.current.x += shakeOffset.x;
+    cameraLookTarget.current.y += shakeOffset.y;
     camera.lookAt(cameraLookTarget.current);
   });
 
   return (
     <>
       <PlayerAvatar ref={avatarGroupRef} role={myRole} />
-      <ProgressBarAboveCharacter role={myRole} followedAvatarRef={avatarGroupRef} />
+      <TrackCharacterHeadOnScreen role={myRole} followedAvatarRef={avatarGroupRef} />
     </>
   );
 }
@@ -238,7 +243,7 @@ function InterpolatedRemotePlayer({ opponentRole }: { readonly opponentRole: Pla
   return (
     <>
       <PlayerAvatar ref={avatarGroupRef} role={opponentRole} />
-      <ProgressBarAboveCharacter role={opponentRole} followedAvatarRef={avatarGroupRef} />
+      <TrackCharacterHeadOnScreen role={opponentRole} followedAvatarRef={avatarGroupRef} />
     </>
   );
 }

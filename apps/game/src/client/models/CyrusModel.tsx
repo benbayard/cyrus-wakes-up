@@ -2,6 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { type Group, TorusGeometry } from "three";
 import { buildBlockLetterPieces } from "./block-letters.ts";
+import { advanceStridePhase, type CharacterMotion, clampToUnitRange, easeTowards } from "./character-motion.ts";
 import { toyPalette } from "./model-palette-and-definitions.ts";
 import {
   buildMergedColouredGeometry,
@@ -24,6 +25,11 @@ import {
  * a toddler read as a toddler, even as a few dozen pixels on the parent's screen.
  *
  * Idle: a happy bounce, side-to-side wobble and arm flapping, all from one cheap useFrame.
+ *
+ * Crawling: he tips forward from the hips onto his hands and knees, lifts his bottom, and
+ * moves opposite hand and knee together (left hand with right knee), with a bottom wiggle
+ * and his head up to see where he's going. Like the parent's walk, the crawl cycles with
+ * distance covered, so a gremlin sprint is a frantic scramble. Carried: legs dangle and kick.
  */
 
 const onesieColor = "#ff7a3d";
@@ -63,51 +69,134 @@ const calmMood: CyrusMood = { isCrying: false, hasDirtyDiaper: false, isRoaring:
 /** Arms rotated almost straight up (the arms hang down from the shoulder by default). */
 const armsUpTiltInRadians = 2.7;
 
-export function CyrusModel({ mood = calmMood }: { readonly mood?: CyrusMood }) {
+/** The torso tips forward around this point (his bottom) when he crawls. */
+const torsoPivotPosition = [0, 0.14, 0.02] as const;
+/** On hands and knees: how far forward the torso tips, and how much the bottom lifts. */
+const crawlingTorsoTiltInRadians = 1.05;
+const crawlingBottomLiftInMetres = 0.08;
+/** Legs: sitting they point forward (rotation 0); crawling they point down and back to the knees. */
+const crawlingLegTiltInRadians = -2.05;
+/** One crawl cycle (both hands, both knees) covers this much floor. Babies take tiny "steps". */
+const metresPerCrawlCycle = 0.42;
+/** Speed at which he's fully in crawling pose; slower shuffles blend between sitting and crawling. */
+const fullCrawlSpeedInMetresPerSecond = 0.45;
+
+export function CyrusModel({
+  mood = calmMood,
+  motion,
+  isBeingCarried = false,
+}: {
+  readonly mood?: CyrusMood;
+  /** How fast he's moving; without it he sits still. */
+  readonly motion?: CharacterMotion;
+  /** In the parent's arms: no crawling, legs dangle. */
+  readonly isBeingCarried?: boolean;
+}) {
   const wholeBabyRef = useRef<Group>(null);
+  const torsoPivotRef = useRef<Group>(null);
   const stinkCloudRef = useRef<Group>(null);
   const headRef = useRef<Group>(null);
   const leftArmPivotRef = useRef<Group>(null);
   const rightArmPivotRef = useRef<Group>(null);
+  const leftLegPivotRef = useRef<Group>(null);
+  const rightLegPivotRef = useRef<Group>(null);
   const animationPhaseOffset = useMemo(() => Math.random() * 10, []);
+  const blendState = useRef({ crawlAmount: 0, carriedAmount: 0, crawlPhaseInRadians: 0 });
 
-  useFrame((frameState) => {
+  useFrame((frameState, secondsSinceLastFrame) => {
+    const secondsElapsed = Math.min(secondsSinceLastFrame, 0.1);
     const animationTimeInSeconds = frameState.clock.elapsedTime + animationPhaseOffset;
+    const blend = blendState.current;
+    const speedInMetresPerSecond = isBeingCarried ? 0 : (motion?.speedInMetresPerSecond ?? 0);
+
+    blend.crawlAmount = easeTowards(
+      blend.crawlAmount,
+      mood.isRoaring ? 0 : clampToUnitRange(speedInMetresPerSecond / fullCrawlSpeedInMetresPerSecond),
+      9,
+      secondsElapsed,
+    );
+    blend.carriedAmount = easeTowards(blend.carriedAmount, isBeingCarried ? 1 : 0, 8, secondsElapsed);
+    blend.crawlPhaseInRadians = advanceStridePhase(
+      blend.crawlPhaseInRadians,
+      speedInMetresPerSecond,
+      metresPerCrawlCycle,
+      secondsElapsed,
+    );
+    const { crawlAmount, carriedAmount } = blend;
+    const sitAmount = 1 - crawlAmount;
+    const crawlWave = Math.sin(blend.crawlPhaseInRadians);
+    const torsoTiltInRadians = crawlingTorsoTiltInRadians * crawlAmount;
+
     if (wholeBabyRef.current) {
-      // A small bounce on his bottom, like a baby bopping to music.
-      wholeBabyRef.current.position.y = Math.abs(Math.sin(animationTimeInSeconds * 3)) * 0.012;
-      wholeBabyRef.current.rotation.z = Math.sin(animationTimeInSeconds * 1.6) * 0.06;
+      // Sitting: a small bounce on his bottom, like a baby bopping to music. Crawling: bottom up, a bob per step and a wiggle.
+      const sittingBounce = Math.abs(Math.sin(animationTimeInSeconds * 3)) * 0.012 * sitAmount * (1 - carriedAmount);
+      const crawlingBob = Math.abs(crawlWave) * 0.014 * crawlAmount;
+      wholeBabyRef.current.position.y = sittingBounce + crawlingBottomLiftInMetres * crawlAmount + crawlingBob;
+      wholeBabyRef.current.rotation.z =
+        Math.sin(animationTimeInSeconds * 1.6) * 0.06 * sitAmount + crawlWave * 0.08 * crawlAmount;
+    }
+    if (torsoPivotRef.current) {
+      torsoPivotRef.current.rotation.x = -torsoTiltInRadians;
+      // The shoulders roll a little with each hand placed.
+      torsoPivotRef.current.rotation.y = crawlWave * 0.1 * crawlAmount;
     }
     if (headRef.current) {
-      headRef.current.rotation.z = Math.sin(animationTimeInSeconds * 1.6 + 0.8) * 0.08;
-      headRef.current.rotation.x = Math.sin(animationTimeInSeconds * 0.9) * 0.05;
+      headRef.current.rotation.z = Math.sin(animationTimeInSeconds * 1.6 + 0.8) * 0.08 * sitAmount;
+      // Crawling, the head tips back up against the torso's lean so he looks where he's going.
+      headRef.current.rotation.x =
+        Math.sin(animationTimeInSeconds * 0.9) * 0.05 * sitAmount +
+        torsoTiltInRadians * 0.85 +
+        Math.abs(crawlWave) * 0.05 * crawlAmount;
     }
-    // Roaring: arms shake up high, fast. Otherwise: happy (or upset) flapping in front of him.
+
+    // Arms. Sitting: happy (or upset) flapping in front, or shaking up high while roaring.
+    // Crawling: reaching down to the floor ahead, left and right taking turns.
     const armFlapInRadians = Math.sin(animationTimeInSeconds * (mood.isRoaring ? 14 : mood.isCrying ? 7 : 4)) * 0.25;
-    const armRestingTiltInRadians = mood.isRoaring ? armsUpTiltInRadians : 0.9;
+    const sittingArmTiltInRadians = mood.isRoaring ? armsUpTiltInRadians : 0.9;
+    const crawlingArmTiltInRadians = crawlingTorsoTiltInRadians + 0.2;
     if (leftArmPivotRef.current) {
-      leftArmPivotRef.current.rotation.x = armRestingTiltInRadians + armFlapInRadians;
+      leftArmPivotRef.current.rotation.x =
+        (sittingArmTiltInRadians + armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians + crawlWave * 0.45) * crawlAmount;
     }
     if (rightArmPivotRef.current) {
-      rightArmPivotRef.current.rotation.x = armRestingTiltInRadians - armFlapInRadians;
+      rightArmPivotRef.current.rotation.x =
+        (sittingArmTiltInRadians - armFlapInRadians) * sitAmount + (crawlingArmTiltInRadians - crawlWave * 0.45) * crawlAmount;
     }
+
+    // Legs. Sitting: straight out in front. Crawling: down to the knees, each opposite its hand.
+    // Carried: dangling, with happy little kicks.
+    const danglingKickInRadians = Math.sin(animationTimeInSeconds * 6) * 0.3;
+    for (const { legPivot, sideSign } of [
+      { legPivot: leftLegPivotRef.current, sideSign: -1 },
+      { legPivot: rightLegPivotRef.current, sideSign: 1 },
+    ]) {
+      if (!legPivot) {
+        continue;
+      }
+      const crawlingLegSwingInRadians = -sideSign * crawlWave * 0.35;
+      const notCarriedTilt = (crawlingLegTiltInRadians + crawlingLegSwingInRadians) * crawlAmount;
+      const carriedTilt = -1.15 + sideSign * danglingKickInRadians;
+      legPivot.rotation.x = notCarriedTilt * (1 - carriedAmount) + carriedTilt * carriedAmount;
+      legPivot.rotation.y = sideSign * -0.3 * (1 - crawlAmount * 0.7);
+      // Crawling, the hips sit further back (behind the tipped-forward torso).
+      legPivot.position.set(sideSign * (0.085 + 0.005 * crawlAmount), 0.065 + 0.06 * crawlAmount, -0.06 + 0.12 * crawlAmount);
+    }
+
     if (stinkCloudRef.current) {
       stinkCloudRef.current.rotation.y = animationTimeInSeconds * 0.8;
-      stinkCloudRef.current.position.y = 0.2 + Math.sin(animationTimeInSeconds * 2) * 0.03;
+      stinkCloudRef.current.position.y = 0.06 + Math.sin(animationTimeInSeconds * 2) * 0.03;
     }
   });
 
+  const [torsoPivotX, torsoPivotY, torsoPivotZ] = torsoPivotPosition;
   return (
     <group ref={wholeBabyRef}>
-      {/* Round nappy bottom and tummy: two overlapping balls make the classic baby pear shape. */}
-      <ToyBall radius={0.165} stretch={[1.1, 0.85, 1.05]} position={[0, 0.14, 0.01]} color={onesieColor} castShadow />
-      <ToyBall radius={0.135} stretch={[1, 1.05, 0.95]} position={[0, 0.27, -0.005]} color={onesieColor} castShadow />
-      <MergedColouredMesh geometry={tummyNumberOneGeometry} position={[0, 0.26, -0.12]} />
-      <ToyCylinder radius={0.075} height={0.03} position={[0, 0.375, 0]} color={onesieTrimColor} />
-
-      {/* Legs stick straight out in front (-z), slightly splayed, with white socks. */}
-      {[-1, 1].map((sideSign) => (
-        <group key={sideSign} position={[sideSign * 0.085, 0.065, -0.06]} rotation={[0, sideSign * -0.3, 0]}>
+      {/* Legs stick straight out in front (-z) when sitting, slightly splayed, with white socks. */}
+      {[
+        { legPivotRef: leftLegPivotRef, sideSign: -1 },
+        { legPivotRef: rightLegPivotRef, sideSign: 1 },
+      ].map(({ legPivotRef, sideSign }) => (
+        <group key={sideSign} ref={legPivotRef} position={[sideSign * 0.085, 0.065, -0.06]} rotation={[0, sideSign * -0.3, 0]}>
           <ToyCapsule
             radius={0.058}
             length={0.12}
@@ -120,112 +209,121 @@ export function CyrusModel({ mood = calmMood }: { readonly mood?: CyrusMood }) {
         </group>
       ))}
 
-      {[
-        { armPivotRef: leftArmPivotRef, sideSign: -1 },
-        { armPivotRef: rightArmPivotRef, sideSign: 1 },
-      ].map(({ armPivotRef, sideSign }) => (
-        <group key={sideSign} ref={armPivotRef} position={[sideSign * 0.135, 0.33, -0.01]} rotation={[0.9, 0, sideSign * 0.35]}>
-          <ToyCapsule radius={0.045} length={0.09} position={[0, -0.08, 0]} color={onesieColor} />
-          <ToyBall radius={0.046} position={[0, -0.16, 0]} color={toyPalette.babySkin} />
-        </group>
-      ))}
+      {/* Everything above the legs tips forward around his bottom when he crawls. Positions are relative to that pivot. */}
+      <group ref={torsoPivotRef} position={[torsoPivotX, torsoPivotY, torsoPivotZ]}>
+        {/* Round nappy bottom and tummy: two overlapping balls make the classic baby pear shape. */}
+        <ToyBall radius={0.165} stretch={[1.1, 0.85, 1.05]} position={[0, 0, -0.01]} color={onesieColor} castShadow />
+        <ToyBall radius={0.135} stretch={[1, 1.05, 0.95]} position={[0, 0.13, -0.025]} color={onesieColor} castShadow />
+        <MergedColouredMesh geometry={tummyNumberOneGeometry} position={[0, 0.12, -0.14]} />
+        <ToyCylinder radius={0.075} height={0.03} position={[0, 0.235, -0.02]} color={onesieTrimColor} />
 
-      {mood.hasDirtyDiaper && (
-        // Three wobbly see-through green puffs circling behind him: unmistakably "stinky".
-        <group ref={stinkCloudRef} position={[0, 0.2, 0.12]}>
-          {[0, 2.1, 4.2].map((puffAngle) => (
-            <ToyBall
-              key={puffAngle}
-              radius={0.06}
-              position={[Math.cos(puffAngle) * 0.12, Math.sin(puffAngle * 2) * 0.04, Math.sin(puffAngle) * 0.12]}
-              color="#8fd14f"
-              glowColor="#8fd14f"
-              glowStrength={0.3}
-              opacity={0.55}
-            />
-          ))}
-        </group>
-      )}
-      <group ref={headRef} position={[0, 0.43, -0.01]}>
-        <ToyBall radius={0.135} color={toyPalette.babySkin} castShadow />
-        {[-1, 1].map((sideSign) => (
-          <ToyBall
-            key={sideSign}
-            radius={0.032}
-            stretch={[0.6, 1, 0.9]}
-            position={[sideSign * 0.132, 0, 0.01]}
-            color={toyPalette.babySkin}
-          />
-        ))}
-        {/* Big shiny eyes and rosy cheeks: the face is what sells "baby" at a distance. */}
-        {[-1, 1].map((sideSign) => (
-          <group key={sideSign}>
-            {mood.isCrying ? (
-              // Eyes squeezed shut, with a tear running down each cheek.
-              <>
-                <ToyBlock
-                  size={[0.04, 0.009, 0.01]}
-                  position={[sideSign * 0.048, 0.015, -0.128]}
-                  rotation={[0, 0, sideSign * 0.25]}
-                  color={toyPalette.eyeDark}
-                />
-                <ToyBall
-                  radius={0.014}
-                  isTiny
-                  stretch={[0.8, 1.4, 0.6]}
-                  position={[sideSign * 0.06, -0.02, -0.122]}
-                  color="#7cc8ff"
-                  glowColor="#7cc8ff"
-                  glowStrength={0.4}
-                />
-              </>
-            ) : (
-              <>
-                <ToyBall radius={0.022} isTiny position={[sideSign * 0.048, 0.015, -0.12]} color={toyPalette.eyeDark} />
-                <ToyBall radius={0.007} isTiny position={[sideSign * 0.048 + 0.007, 0.024, -0.139]} color="#ffffff" />
-              </>
-            )}
-            <ToyBall
-              radius={0.03}
-              isTiny
-              stretch={[1, 0.75, 0.5]}
-              position={[sideSign * 0.08, -0.03, -0.105]}
-              color={toyPalette.cheekBlush}
-            />
+        {[
+          { armPivotRef: leftArmPivotRef, sideSign: -1 },
+          { armPivotRef: rightArmPivotRef, sideSign: 1 },
+        ].map(({ armPivotRef, sideSign }) => (
+          <group key={sideSign} ref={armPivotRef} position={[sideSign * 0.135, 0.19, -0.03]} rotation={[0.9, 0, sideSign * 0.35]}>
+            <ToyCapsule radius={0.045} length={0.09} position={[0, -0.08, 0]} color={onesieColor} />
+            <ToyBall radius={0.046} position={[0, -0.16, 0]} color={toyPalette.babySkin} />
           </group>
         ))}
-        {mood.isRoaring || mood.isCrying ? (
-          // Wide open mouth: huge for the roar, a wailing oval for crying.
-          <ToyBall
-            radius={mood.isRoaring ? 0.045 : 0.03}
-            stretch={mood.isRoaring ? [1.1, 1, 0.4] : [1, 0.8, 0.4]}
-            position={[0, -0.055, -0.118]}
-            color="#7a1f2b"
-          />
-        ) : (
-          <mesh
-            geometry={babySmileGeometry}
-            material={getToyMaterial({ color: "#c2454f" })}
-            position={[0, -0.045, -0.128]}
-            rotation={[0, Math.PI, Math.PI]}
-            scale={0.045}
-          />
+
+        {mood.hasDirtyDiaper && (
+          // Three wobbly see-through green puffs circling behind him: unmistakably "stinky".
+          <group ref={stinkCloudRef} position={[0, 0.06, 0.1]}>
+            {[0, 2.1, 4.2].map((puffAngle) => (
+              <ToyBall
+                key={puffAngle}
+                radius={0.06}
+                position={[Math.cos(puffAngle) * 0.12, Math.sin(puffAngle * 2) * 0.04, Math.sin(puffAngle) * 0.12]}
+                color="#8fd14f"
+                glowColor="#8fd14f"
+                glowStrength={0.3}
+                opacity={0.55}
+              />
+            ))}
+          </group>
         )}
-        {/* One curl of hair on top, a few more coming in. */}
-        <ToyBall radius={0.03} isTiny position={[0, 0.13, -0.02]} color={babyHairColor} />
-        <ToyBall radius={0.02} isTiny position={[0.025, 0.152, -0.04]} color={babyHairColor} />
-        {/* Party hat, tilted at a jaunty angle. */}
-        <group position={[-0.04, 0.12, 0.02]} rotation={[0.1, 0, 0.35]}>
-          <ToyCylinder
-            radius={0.058}
-            topRadius={0.004}
-            radialSegments={12}
-            height={0.13}
-            position={[0, 0.06, 0]}
-            color={toyPalette.partyBlue}
-          />
-          <ToyCylinder radius={0.06} height={0.02} position={[0, -0.005, 0]} color={toyPalette.partyYellow} />
-          <ToyBall radius={0.024} isTiny position={[0, 0.13, 0]} color={toyPalette.partyYellow} />
+        <group ref={headRef} position={[0, 0.29, -0.03]}>
+          <ToyBall radius={0.135} color={toyPalette.babySkin} castShadow />
+          {[-1, 1].map((sideSign) => (
+            <ToyBall
+              key={sideSign}
+              radius={0.032}
+              stretch={[0.6, 1, 0.9]}
+              position={[sideSign * 0.132, 0, 0.01]}
+              color={toyPalette.babySkin}
+            />
+          ))}
+          {/* Big shiny eyes and rosy cheeks: the face is what sells "baby" at a distance. */}
+          {[-1, 1].map((sideSign) => (
+            <group key={sideSign}>
+              {mood.isCrying ? (
+                // Eyes squeezed shut, with a tear running down each cheek.
+                <>
+                  <ToyBlock
+                    size={[0.04, 0.009, 0.01]}
+                    position={[sideSign * 0.048, 0.015, -0.128]}
+                    rotation={[0, 0, sideSign * 0.25]}
+                    color={toyPalette.eyeDark}
+                  />
+                  <ToyBall
+                    radius={0.014}
+                    isTiny
+                    stretch={[0.8, 1.4, 0.6]}
+                    position={[sideSign * 0.06, -0.02, -0.122]}
+                    color="#7cc8ff"
+                    glowColor="#7cc8ff"
+                    glowStrength={0.4}
+                  />
+                </>
+              ) : (
+                <>
+                  <ToyBall radius={0.022} isTiny position={[sideSign * 0.048, 0.015, -0.12]} color={toyPalette.eyeDark} />
+                  <ToyBall radius={0.007} isTiny position={[sideSign * 0.048 + 0.007, 0.024, -0.139]} color="#ffffff" />
+                </>
+              )}
+              <ToyBall
+                radius={0.03}
+                isTiny
+                stretch={[1, 0.75, 0.5]}
+                position={[sideSign * 0.08, -0.03, -0.105]}
+                color={toyPalette.cheekBlush}
+              />
+            </group>
+          ))}
+          {mood.isRoaring || mood.isCrying ? (
+            // Wide open mouth: huge for the roar, a wailing oval for crying.
+            <ToyBall
+              radius={mood.isRoaring ? 0.045 : 0.03}
+              stretch={mood.isRoaring ? [1.1, 1, 0.4] : [1, 0.8, 0.4]}
+              position={[0, -0.055, -0.118]}
+              color="#7a1f2b"
+            />
+          ) : (
+            <mesh
+              geometry={babySmileGeometry}
+              material={getToyMaterial({ color: "#c2454f" })}
+              position={[0, -0.045, -0.128]}
+              rotation={[0, Math.PI, Math.PI]}
+              scale={0.045}
+            />
+          )}
+          {/* One curl of hair on top, a few more coming in. */}
+          <ToyBall radius={0.03} isTiny position={[0, 0.13, -0.02]} color={babyHairColor} />
+          <ToyBall radius={0.02} isTiny position={[0.025, 0.152, -0.04]} color={babyHairColor} />
+          {/* Party hat, tilted at a jaunty angle. */}
+          <group position={[-0.04, 0.12, 0.02]} rotation={[0.1, 0, 0.35]}>
+            <ToyCylinder
+              radius={0.058}
+              topRadius={0.004}
+              radialSegments={12}
+              height={0.13}
+              position={[0, 0.06, 0]}
+              color={toyPalette.partyBlue}
+            />
+            <ToyCylinder radius={0.06} height={0.02} position={[0, -0.005, 0]} color={toyPalette.partyYellow} />
+            <ToyBall radius={0.024} isTiny position={[0, 0.13, 0]} color={toyPalette.partyYellow} />
+          </group>
         </group>
       </group>
     </group>

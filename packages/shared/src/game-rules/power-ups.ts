@@ -7,7 +7,7 @@ import {
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
 import { addRecentHappening, type CyrusContainment, type GameState, type PowerUpType } from "./game-state.ts";
-import { changeParentMorale } from "./round-rules.ts";
+import { changeParentSanity } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
 
 /**
@@ -88,7 +88,7 @@ function describePowerUpUse(
         ? { isUsableNow: true, hint: cyrusStatus.isCrying ? "Stop the crying" : "No crying for a bit" }
         : { isUsableNow: false, hint: "Get closer to Cyrus" };
     case "fancyCoffee":
-      return { isUsableNow: true, hint: "Morale boost" };
+      return { isUsableNow: true, hint: "Sanity boost" };
     case "squeakyToy":
       if (cyrusStatus.containment || cyrusStatus.isBeingCarried || cyrusStatus.climbingObjectIdentifier) {
         return { isUsableNow: false, hint: "He's busy" };
@@ -203,7 +203,7 @@ export function activatePowerUpFromSlot(
     case "fancyCoffee":
       return {
         gameState: addRecentHappening(
-          changeParentMorale(stateAfterSpending, gameTuning.fancyCoffeeMoraleBoost),
+          changeParentSanity(stateAfterSpending, gameTuning.fancyCoffeeSanityBoost),
           "Ahh, fancy coffee.",
         ),
         wasUsed: true,

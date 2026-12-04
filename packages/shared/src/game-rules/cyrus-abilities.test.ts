@@ -27,8 +27,8 @@ function createAwakeStateWithPlayersAt(positions: { parent: FloorPosition; cyrus
     startRound(createInitialGameState({ randomSeed: 5 })),
     gameTuning.tidyUpRushDurationInMilliseconds,
   );
-  // No starting clutter, so mess doesn't muddy the morale numbers in these tests.
-  return { ...awakeState, playerPositions: positions, parentMorale: 70, clutterItems: [] };
+  // No loose items, so mess doesn't muddy the sanity numbers in these tests.
+  return { ...awakeState, playerPositions: positions, parentSanity: 70, looseItems: [] };
 }
 
 function triggerAbility(gameState: GameState, ability: CyrusAbility): GameState {
@@ -44,11 +44,11 @@ const farApart = { parent: { x: 10, z: 8 }, cyrus: { x: 3.5, z: 4 } };
 const besideTheChangingTable = { x: 3.2, z: 7.9 };
 
 describe("Cry", () => {
-  it("drains the parent's morale every second until they soothe him", () => {
+  it("drains the parent's sanity every second until they soothe him", () => {
     let gameState = triggerAbility(createAwakeStateWithPlayersAt(farApart), "cry");
     expect(gameState.cyrusStatus.isCrying).toBe(true);
     gameState = advanceGameClock(gameState, 4_000);
-    expect(gameState.parentMorale).toBeCloseTo(70 - 4 * gameTuning.parentMoraleDrainPerSecondWhileCyrusCries);
+    expect(gameState.parentSanity).toBeCloseTo(70 - 4 * gameTuning.parentSanityDrainPerSecondWhileCyrusCries);
   });
 
   it("is soothed by the parent standing next to him and holding the button for 2 seconds", () => {
@@ -99,13 +99,13 @@ describe("Cry", () => {
 });
 
 describe("Soil diaper", () => {
-  it("drains morale slowly, and left unchanged for 20 seconds it's one boo-boo (not more)", () => {
+  it("drains sanity slowly, and left unchanged for 20 seconds it's one boo-boo (not more)", () => {
     let gameState = triggerAbility(createAwakeStateWithPlayersAt(farApart), "soilDiaper");
     gameState = advanceGameClock(gameState, gameTuning.dirtyDiaperMillisecondsBeforeBooBoo - 100);
     expect(gameState.booBooCount).toBe(0);
     gameState = advanceGameClock(gameState, 200);
     expect(gameState.booBooCount).toBe(1);
-    gameState = { ...gameState, parentMorale: 70 };
+    gameState = { ...gameState, parentSanity: 70 };
     gameState = advanceGameClock(gameState, 30_000);
     expect(gameState.booBooCount).toBe(1);
   });
@@ -133,7 +133,7 @@ describe("Soil diaper", () => {
       gameState = triggerAbility(gameState, "soilDiaper");
       gameState = {
         ...gameState,
-        parentMorale: 100,
+        parentSanity: 100,
         booBooCount: 0,
         cyrusStatus: {
           ...gameState.cyrusStatus,

@@ -233,7 +233,7 @@
   white-space: nowrap;
 }
 
-.ui-player-card-morale {
+.ui-player-card-sanity {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -529,6 +529,39 @@
   flex: none;
 }
 
+.ui-task-ticket-stakes {
+  display: flex;
+  gap: 4px;
+  padding: 0 8px 8px 6px;
+  margin-top: -3px;
+}
+
+.ui-task-ticket-stake {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 700 10px / 1 var(--ui-font-display);
+  padding: 3px 6px;
+  border-radius: var(--ui-radius-pill);
+  white-space: nowrap;
+}
+
+.ui-task-ticket-stake-gain {
+  background: rgb(61 214 160 / 0.18);
+  color: #0f7f5a;
+}
+
+.ui-task-ticket-stake-loss {
+  background: rgb(255 93 98 / 0.14);
+  color: #c4282e;
+}
+
+/* Running out: the penalty is the thing to notice. */
+.ui-task-ticket-running-out .ui-task-ticket-stake-loss {
+  background: var(--ui-danger-coral);
+  color: var(--ui-text);
+}
+
 .ui-task-ticket-timer {
   position: absolute;
   left: 0;
@@ -750,6 +783,132 @@
   }
 }
 
+/* ---------------------------------------------------------------- little reactions */
+@keyframes ui-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ui-boo-boo-bandage-used,
+.ui-quantity-badge {
+  animation: ui-pop 0.45s var(--ui-ease-out);
+}
+
+.ui-player-card-meter {
+  position: relative;
+}
+
+.ui-meter-drop-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--ui-danger-coral);
+  animation: ui-meter-drop-flash 0.6s ease-out forwards;
+}
+
+@keyframes ui-meter-drop-flash {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* A boo-boo: the screen edges flash red for a moment. */
+.ui-boo-boo-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 80px 24px rgb(255 93 98 / 0.75);
+  animation: ui-boo-boo-flash 0.7s ease-out forwards;
+}
+
+@keyframes ui-boo-boo-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- progress over a character */
+.ui-progress-over-head {
+  --ui-progress-colour: var(--ui-parent-sky);
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ui-progress-over-head.ui-role-cyrus {
+  --ui-progress-colour: var(--ui-cyrus-tangerine);
+}
+
+.ui-progress-over-head-label {
+  font: 600 11px / 1 var(--ui-font-display);
+  background: var(--ui-ink);
+  color: var(--ui-text);
+  padding: 4px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.ui-progress-over-head-track {
+  width: 76px;
+  height: 10px;
+  box-sizing: border-box;
+  border-radius: 5px;
+  background: var(--ui-ink);
+  border: 2px solid var(--ui-ink);
+  overflow: hidden;
+}
+
+.ui-progress-over-head-fill {
+  height: 100%;
+  width: calc(var(--ui-progress-fraction, 0) * 100%);
+  border-radius: 3px;
+  background: var(--ui-progress-colour);
+}
+
+/* Danger over Cyrus (Wobbling!, Grabbing…, Chewing!): coral, bigger, and pulsing. */
+.ui-progress-over-head[data-danger="true"] {
+  --ui-progress-colour: var(--ui-danger-coral);
+}
+
+.ui-progress-over-head[data-danger="true"] .ui-progress-over-head-label {
+  background: var(--ui-danger-coral);
+  font-size: 13px;
+  animation: ui-danger-label-pulse 0.45s ease-in-out infinite alternate;
+}
+
+.ui-progress-over-head[data-danger="true"] .ui-progress-over-head-track {
+  width: 92px;
+  height: 12px;
+}
+
+@keyframes ui-danger-label-pulse {
+  from {
+    scale: 1;
+  }
+  to {
+    scale: 1.12;
+  }
+}
+
 /* ---------------------------------------------------------------- joystick, toast, banner */
 .ui-joystick {
   display: flex;
@@ -883,12 +1042,161 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ui-boo-boo-bandage-used,
+  .ui-quantity-badge,
+  .ui-boo-boo-flash,
   .ui-alert-card,
   .ui-alert-urgent,
   .ui-task-ticket,
   .ui-task-ticket-running-out,
+  .ui-progress-over-head-label,
+  .ui-sanity-change-pop-up,
+  .ui-wayfinding-marker,
   .ui-action-button-emergency,
   .ui-center-banner {
     animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- sanity pop-ups */
+.ui-sanity-change-pop-up-stack {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.ui-sanity-change-pop-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px 5px 8px;
+  border-radius: var(--ui-radius-pill);
+  font: 600 12px / 1 var(--ui-font-display);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-panel);
+  animation: ui-sanity-pop-up-float 1.8s var(--ui-ease-out) forwards;
+  white-space: nowrap;
+}
+
+.ui-sanity-change-pop-up-gain {
+  background: #18a874;
+}
+
+.ui-sanity-change-pop-up-loss {
+  background: var(--ui-danger-coral);
+}
+
+.ui-sanity-change-pop-up-amount {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+@keyframes ui-sanity-pop-up-float {
+  0% {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.8;
+  }
+  12% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1.08;
+  }
+  22% {
+    scale: 1;
+  }
+  80% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+}
+
+/* ---------------------------------------------------------------- wayfinding */
+.ui-wayfinding-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ui-wayfinding-marker {
+  --ui-wayfinding-colour: var(--ui-good-mint);
+  --ui-arrow-angle: 0deg;
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  will-change: transform;
+  animation: ui-wayfinding-bob 0.9s ease-in-out infinite alternate;
+}
+
+.ui-wayfinding-tone-danger {
+  --ui-wayfinding-colour: var(--ui-danger-coral);
+}
+
+.ui-wayfinding-tone-chore {
+  --ui-wayfinding-colour: var(--ui-reward-gold);
+}
+
+.ui-wayfinding-label {
+  font: 700 12px / 1 var(--ui-font-display);
+  color: var(--ui-ink);
+  background: var(--ui-wayfinding-colour);
+  padding: 5px 9px;
+  border-radius: var(--ui-radius-pill);
+  box-shadow:
+    0 0 0 2px var(--ui-ink),
+    var(--ui-shadow-panel);
+  white-space: nowrap;
+}
+
+/* A triangle under the chip pointing down at the spot; off-screen it turns to point at the target. */
+.ui-wayfinding-pointer {
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 11px solid var(--ui-wayfinding-colour);
+  filter: drop-shadow(0 0 1.5px var(--ui-ink));
+}
+
+.ui-wayfinding-marker[data-off-screen="true"] {
+  animation: none;
+}
+
+/*
+ * Off-screen, the pointer becomes a compass arrow: it leaves the column, sits at the chip's
+ * centre and is turned to face the target, then pushed out past the chip's edge.
+ */
+.ui-wayfinding-marker[data-off-screen="true"] .ui-wayfinding-pointer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-top: 10px solid transparent;
+  border-bottom: 10px solid transparent;
+  border-left: 14px solid var(--ui-wayfinding-colour);
+  border-right: 0;
+  transform-origin: 0 50%;
+  transform: translateY(-50%) rotate(var(--ui-arrow-angle)) translateX(var(--ui-arrow-distance, 40px));
+}
+
+@keyframes ui-wayfinding-bob {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 -6px;
   }
 }

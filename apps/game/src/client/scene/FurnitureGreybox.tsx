@@ -4,15 +4,17 @@ import {
   interactiveObjectDefinitions,
 } from "@cyrus/shared/apartment";
 import type { GameState, InteractiveObjectState } from "@cyrus/shared/game-rules";
-import { memo } from "react";
+import { useFrame } from "@react-three/fiber";
+import { memo, type ReactNode, useRef } from "react";
+import type { Group } from "three";
 import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
-import { InteractiveObjectLocalModel, MouthableWarningRing } from "../models/interactive-object-models.tsx";
+import { InteractiveObjectLocalModel } from "../models/interactive-object-models.tsx";
 import { useGameClientStore } from "../state/game-client-store.ts";
 
 /**
  * Every interactive object from the shared object list, drawn with its model (see
  * ../models) in its current state, so every change (drawer open, vase smashed on the
- * floor, crayon gone into Cyrus's mouth) is visible to both players. The name is from
+ * floor, cabinet left open) is visible to both players. The name is from
  * the greybox milestone and is kept so GameScene doesn't need to change.
  *
  * This file decides *where* and *whether* an object is drawn from the game state; the
@@ -75,15 +77,6 @@ function describeHowToDrawObject(
         return { ...drawnNormally, isVisible: false };
       }
       return { ...drawnNormally, isKnockedOntoFloor: objectState.tippableStatus === "onFloor" };
-    case "mouthable": {
-      // Only drawn while lying around (not in Cyrus's mouth, put away or eaten), and not while tucked in a closed cupboard.
-      const isLyingAround = objectState?.objectKind === "mouthable" && objectState.mouthableStatus === "lyingAround";
-      const hidingContainer = objectDefinition.hiddenInsideObjectIdentifier
-        ? objectStates?.[objectDefinition.hiddenInsideObjectIdentifier]
-        : undefined;
-      const isHiddenAway = hidingContainer?.objectKind === "openable" && !hidingContainer.isOpen;
-      return { ...drawnNormally, isVisible: isLyingAround && !isHiddenAway };
-    }
   }
 }
 
@@ -118,15 +111,12 @@ const PlacedInteractiveObject = memo(function PlacedInteractiveObject(props: {
         </group>
       );
     }
-    case "mouthable":
+    default:
       return (
-        <group position={[objectDefinition.position.x, 0, objectDefinition.position.z]}>
-          <MouthableWarningRing />
-          {bakedModel}
+        <group position={[objectDefinition.footprint.centre.x, 0, objectDefinition.footprint.centre.z]}>
+          {isCyrusClimbingOnIt ? <RockingWithCyrusWobble>{bakedModel}</RockingWithCyrusWobble> : bakedModel}
         </group>
       );
-    default:
-      return <group position={[objectDefinition.footprint.centre.x, 0, objectDefinition.footprint.centre.z]}>{bakedModel}</group>;
   }
 });
 
@@ -137,4 +127,23 @@ export function getCyrusStandingHeight(climbingObjectIdentifier: string | null):
   }
   const climbedObject = getInteractiveObjectDefinition(climbingObjectIdentifier);
   return climbedObject?.objectKind === "climbable" ? climbedObject.heightInMetres : 0;
+}
+
+/**
+ * Furniture Cyrus is standing on rocks back and forth, harder as his wobble meter fills,
+ * so both players can see a tumble coming without reading the HUD.
+ */
+function RockingWithCyrusWobble({ children }: { readonly children: ReactNode }) {
+  const rockingGroupRef = useRef<Group>(null);
+  useFrame((frameState) => {
+    const rockingGroup = rockingGroupRef.current;
+    if (!rockingGroup) {
+      return;
+    }
+    const wobbleMeterFraction = useGameClientStore.getState().latestGameState?.cyrusStatus.wobbleMeterFraction ?? 0;
+    const rockingAngleInRadians =
+      (0.01 + wobbleMeterFraction * 0.05) * Math.sin(frameState.clock.elapsedTime * (7 + wobbleMeterFraction * 8));
+    rockingGroup.rotation.z = rockingAngleInRadians;
+  });
+  return <group ref={rockingGroupRef}>{children}</group>;
 }

@@ -75,21 +75,6 @@ export const roleStartingPositions = {
   cyrus: { x: 2, z: 8 },
 } as const satisfies Record<"parent" | "cyrus", FloorPosition>;
 
-/**
- * Spots where clutter can appear at the start of a round. Each round picks a random
- * subset (seeded), so the tidy-up rush is different every game but replayable in tests.
- */
-export const clutterSpawnPoints: readonly { readonly spawnPointIdentifier: string; readonly position: FloorPosition }[] = [
-  { spawnPointIdentifier: "livingRoomRugToys", position: { x: 2, z: 3 } },
-  { spawnPointIdentifier: "livingRoomCouchLaundry", position: { x: 1.2, z: 1.6 } },
-  { spawnPointIdentifier: "livingRoomCoffeeTableCrayons", position: { x: 3.6, z: 1.6 } },
-  { spawnPointIdentifier: "kitchenCounterDishes", position: { x: 8.6, z: 1.3 } },
-  { spawnPointIdentifier: "kitchenFloorDogBowl", position: { x: 10.5, z: 4 } },
-  { spawnPointIdentifier: "hallwayShoes", position: { x: 6, z: 5.5 } },
-  { spawnPointIdentifier: "nurseryBlocks", position: { x: 4, z: 7.5 } },
-  { spawnPointIdentifier: "bathroomToiletPaper", position: { x: 9, z: 8 } },
-];
-
 /** Keeps a position inside the apartment walls (with a small margin for the avatar's radius). */
 export function clampPositionToApartmentBounds(requestedPosition: FloorPosition, avatarRadiusInMetres = 0.2): FloorPosition {
   const { minimumCorner, maximumCorner } = apartmentOuterBounds;
@@ -104,3 +89,4 @@ export function distanceBetweenFloorPositions(firstPosition: FloorPosition, seco
 }
 
 export * from "./interactive-objects.ts";
+export * from "./loose-items.ts";

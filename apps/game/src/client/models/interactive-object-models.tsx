@@ -8,10 +8,7 @@ import { CerealBoxModel } from "./CerealBoxModel.tsx";
 import { ChangingTableModel } from "./ChangingTableModel.tsx";
 import { CoffeeTableModel } from "./CoffeeTableModel.tsx";
 import { CouchModel } from "./CouchModel.tsx";
-import { CrayonModel } from "./CrayonModel.tsx";
 import { CribModel } from "./CribModel.tsx";
-import { DishSpongeModel } from "./DishSpongeModel.tsx";
-import { DogKibbleModel } from "./DogKibbleModel.tsx";
 import { FrontDoorModel } from "./FrontDoorModel.tsx";
 import { KitchenCounterModel } from "./KitchenCounterModel.tsx";
 import {
@@ -23,6 +20,7 @@ import {
   TrashCanStationModel,
 } from "./KitchenStationModels.tsx";
 import { LaptopModel } from "./LaptopModel.tsx";
+import { LaundryHamperModel } from "./LaundryHamperModel.tsx";
 import {
   type ClimbableModelProps,
   gameplayHighlightColors,
@@ -32,11 +30,9 @@ import {
 import { NightLightModel } from "./NightLightModel.tsx";
 import { OttomanModel } from "./OttomanModel.tsx";
 import { SinkCabinetModel } from "./SinkCabinetModel.tsx";
-import { SockModel } from "./SockModel.tsx";
 import { ToiletModel } from "./ToiletModel.tsx";
-import { ToothpasteModel } from "./ToothpasteModel.tsx";
 import { ToyBoxModel } from "./ToyBoxModel.tsx";
-import { getCachedGeometry, getToyMaterial, ToyBall, ToyBlock } from "./toy-primitives.tsx";
+import { getCachedGeometry, getToyMaterial, ToyBlock } from "./toy-primitives.tsx";
 import { UtensilDrawerModel } from "./UtensilDrawerModel.tsx";
 import { VaseModel } from "./VaseModel.tsx";
 import { WorkDeskModel } from "./WorkDeskModel.tsx";
@@ -65,17 +61,11 @@ export const tippableModelsByIdentifier: Readonly<Record<string, ComponentType<T
   kitchenCerealBox: CerealBoxModel,
   nurseryNightLight: NightLightModel,
 };
-export const mouthableModelsByIdentifier: Readonly<Record<string, ComponentType>> = {
-  livingRoomCrayon: CrayonModel,
-  kitchenDishSponge: DishSpongeModel,
-  kitchenDogKibble: DogKibbleModel,
-  hallwaySock: SockModel,
-  bathroomToothpaste: ToothpasteModel,
-};
 /** Solid furniture and stations: no state of their own to show. */
 export const staticFurnitureModelsByIdentifier: Readonly<Record<string, ComponentType>> = {
   livingRoomCoffeeTable: CoffeeTableModel,
   livingRoomBookshelf: BookshelfModel,
+  nurseryLaundryHamper: LaundryHamperModel,
   kitchenCounter: KitchenCounterModel,
   nurseryCrib: CribModel,
   nurseryChangingTable: ChangingTableModel,
@@ -166,11 +156,7 @@ export function GenericTippableModel(props: {
   return <ToyBlock size={[0.2, 0.22, 0.2]} cornerRadius={0.03} position={[0, 0.11, 0]} color={props.color} castShadow />;
 }
 
-export function GenericMouthableModel({ color }: { readonly color: string }) {
-  return <ToyBall radius={0.06} position={[0, 0.06, 0]} color={color} />;
-}
-
-// ── The warning ring under mouthables ─────────────────────────────────────────
+// ── The warning ring under things Cyrus could put in his mouth ────────────────
 
 const mouthableWarningRingGeometry = getCachedGeometry("mouthableWarningRing", () => new RingGeometry(0.13, 0.18, 24));
 const mouthableWarningRingMaterial = getToyMaterial({
@@ -182,8 +168,8 @@ const mouthableWarningRingMaterial = getToyMaterial({
 });
 
 /**
- * A soft glowing ring on the floor under every small thing Cyrus could put in his
- * mouth. Socks and crayons are tiny from the parent's camera; the gently pulsing ring
+ * A soft glowing ring on the floor under every loose item Cyrus could put in his
+ * mouth (see LooseItemModels). Socks and crayons are tiny from the parent's camera; the gently pulsing ring
  * says "something here" without being as loud as the orange "opened" highlight.
  * All rings share one material, so the pulse costs one opacity write per ring per frame.
  */
@@ -253,10 +239,6 @@ export function InteractiveObjectLocalModel(props: {
           breaksWhenItFalls={objectDefinition.breaksWhenItFalls}
         />
       );
-    }
-    case "mouthable": {
-      const MouthableModel = mouthableModelsByIdentifier[objectIdentifier];
-      return MouthableModel ? <MouthableModel /> : <GenericMouthableModel color={objectDefinition.greyboxColor} />;
     }
     case "solidFurniture":
     case "station": {

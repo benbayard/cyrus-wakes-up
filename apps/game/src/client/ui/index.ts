@@ -18,10 +18,13 @@ export {
   JoystickRing,
   NapClock,
   PlayerCard,
+  ProgressOverHead,
   RoundIconButton,
+  SanityChangePopUp,
   TaskTicket,
   TicketColumn,
   Toast,
+  WayfindingMarker,
 } from "./hud-components.tsx";
 export { allIconNames, Icon, type IconName } from "./Icon.tsx";
 export {
@@ -29,6 +32,7 @@ export {
   BigButton,
   type ButtonTone,
   CodeTiles,
+  ConfettiBurst,
   ConnectionNotice,
   DividerWithText,
   ErrorToast,

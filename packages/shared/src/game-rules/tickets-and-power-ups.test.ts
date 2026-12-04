@@ -29,8 +29,8 @@ function createAwakeState(options: { parent?: FloorPosition; cyrus?: FloorPositi
   );
   return {
     ...awakeState,
-    clutterItems: [],
-    parentMorale: 70,
+    looseItems: [],
+    parentSanity: 70,
     playerPositions: { parent: options.parent ?? { x: 3, z: 4 }, cyrus: options.cyrus ?? { x: 10, z: 8 } },
   };
 }
@@ -68,7 +68,7 @@ describe("task tickets", () => {
     gameState = advanceGameClock(gameState, gameTuning.firstTaskTicketDelayInMilliseconds);
     expect(gameState.taskTickets).toHaveLength(1);
     for (let second = 0; second < 120; second += 1) {
-      gameState = { ...advanceGameClock(gameState, 1_000), parentMorale: 70 };
+      gameState = { ...advanceGameClock(gameState, 1_000), parentSanity: 70 };
       expect(gameState.taskTickets.length).toBeLessThanOrEqual(gameTuning.maximumOpenTaskTickets);
     }
   });
@@ -79,11 +79,11 @@ describe("task tickets", () => {
     expect(firstRound.taskTickets).toEqual(secondRound.taskTickets);
   });
 
-  it("a ticket left to run out costs morale", () => {
+  it("a ticket left to run out costs sanity", () => {
     let gameState = withTicket(createAwakeState(), { taskType: "makeBottle", millisecondsRemaining: 1_000 });
     gameState = advanceGameClock(gameState, 1_100);
     expect(gameState.taskTickets).toHaveLength(0);
-    expect(gameState.parentMorale).toBeCloseTo(70 - gameTuning.parentMoraleLostForMissedTicket);
+    expect(gameState.parentSanity).toBeCloseTo(70 - gameTuning.parentSanityLostForMissedTicket);
     expect(gameState.recentHappenings.at(-1)?.description).toContain("Missed");
   });
 
@@ -117,10 +117,10 @@ describe("task tickets", () => {
     expect(gameState.taskTickets[0]?.completedStepCount).toBe(1);
   });
 
-  it("high morale makes holds faster, low morale slower", () => {
+  it("high sanity makes holds faster, low sanity slower", () => {
     const ticketState = moveParentTo(withTicket(createAwakeState(), { taskType: "makeBottle" }), besideTheSink);
-    const holdAt = (parentMorale: number) =>
-      getAvailableInteractions({ ...ticketState, parentMorale }, "parent").find(
+    const holdAt = (parentSanity: number) =>
+      getAvailableInteractions({ ...ticketState, parentSanity }, "parent").find(
         (interaction) => interaction.action === "doTaskStep",
       )?.holdDurationInMilliseconds;
     expect(holdAt(90)).toBe(1_200);
@@ -157,9 +157,9 @@ describe("power-up slots", () => {
 });
 
 describe("what each power-up does", () => {
-  it("fancy coffee: a big morale boost, anywhere", () => {
+  it("fancy coffee: a big sanity boost, anywhere", () => {
     const gameState = activatePowerUpFromSlot(withPowerUp(createAwakeState(), "fancyCoffee"), 0).gameState;
-    expect(gameState.parentMorale).toBe(70 + gameTuning.fancyCoffeeMoraleBoost);
+    expect(gameState.parentSanity).toBe(70 + gameTuning.fancyCoffeeSanityBoost);
   });
 
   it("cabinet lock: Cyrus can no longer open the cabinet it's put on", () => {

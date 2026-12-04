@@ -170,3 +170,8 @@
   justify-content: center;
   background: rgb(21 18 42 / 0.55);
 }
+
+.ui-gallery-dimmed-overlay > .ui-menu-card {
+  position: relative;
+  z-index: 1;
+}

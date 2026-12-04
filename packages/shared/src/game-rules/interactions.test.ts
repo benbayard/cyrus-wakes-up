@@ -22,7 +22,7 @@ function createAwakeStateWithPlayersAt(positions: { parent: FloorPosition; cyrus
     startRound(createInitialGameState({ randomSeed: 11 })),
     gameTuning.tidyUpRushDurationInMilliseconds,
   );
-  return { ...awakeState, playerPositions: positions, parentMorale: 70 };
+  return { ...awakeState, playerPositions: positions, parentSanity: 70 };
 }
 
 /** Applies an interaction and fails the test loudly if it wasn't allowed. */
@@ -49,8 +49,6 @@ function availableActions(gameState: GameState, role: PlayerRole): string[] {
 
 const farAwayInTheBathroom = { x: 10, z: 8 };
 const besideTheUtensilDrawer = { x: 7.6, z: 1.3 };
-const besideTheSinkCabinet = { x: 9.4, z: 1.4 };
-const besideTheCrayon = { x: 3.4, z: 4.6 };
 const besideTheCouch = { x: 1.6, z: 1.5 };
 const besideTheVase = { x: 5.5, z: 1.0 };
 
@@ -68,49 +66,6 @@ describe("drawers and cabinets", () => {
     expect(
       applyInteraction(gameState, "cyrus", { action: "openObject", targetIdentifier: "kitchenUtensilDrawer" }).wasApplied,
     ).toBe(false);
-  });
-
-  it("the sponge under the sink is only reachable once the cabinet is open", () => {
-    let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheSinkCabinet });
-    expect(availableActions(gameState, "cyrus")).not.toContain("putObjectInMouth:kitchenDishSponge");
-    gameState = doInteraction(gameState, "cyrus", "openObject", "kitchenSinkCabinet");
-    expect(availableActions(gameState, "cyrus")).toContain("putObjectInMouth:kitchenDishSponge");
-  });
-});
-
-describe("putting things in his mouth", () => {
-  it("starts the Uh-oh timer, and after 5 seconds it's a boo-boo", () => {
-    let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheCrayon });
-    gameState = doInteraction(gameState, "cyrus", "putObjectInMouth", "livingRoomCrayon");
-    expect(gameState.cyrusStatus.uhOhMillisecondsRemaining).toBe(gameTuning.uhOhTimerDurationInMilliseconds);
-
-    gameState = advanceGameClock(gameState, gameTuning.uhOhTimerDurationInMilliseconds - 100);
-    expect(gameState.booBooCount).toBe(0);
-    gameState = advanceGameClock(gameState, 200);
-    expect(gameState.booBooCount).toBe(1);
-    expect(gameState.objectStates.livingRoomCrayon).toEqual({ objectKind: "mouthable", mouthableStatus: "eaten" });
-    expect(gameState.cyrusStatus.mouthedObjectIdentifier).toBeNull();
-  });
-
-  it("the parent fishing it out in time means no boo-boo and a little morale", () => {
-    let gameState = createAwakeStateWithPlayersAt({ parent: besideTheCrayon, cyrus: besideTheCrayon });
-    gameState = doInteraction(gameState, "cyrus", "putObjectInMouth", "livingRoomCrayon");
-    gameState = advanceGameClock(gameState, 3_000);
-    // Fishing it out is an emergency, so it's the first thing on the parent's button.
-    expect(getAvailableInteractions(gameState, "parent")[0]?.action).toBe("fishObjectOutOfMouth");
-    const moraleBeforeFishing = gameState.parentMorale;
-    gameState = doInteraction(gameState, "parent", "fishObjectOutOfMouth", null);
-    gameState = advanceGameClock(gameState, 10_000);
-    expect(gameState.booBooCount).toBe(0);
-    expect(gameState.objectStates.livingRoomCrayon).toEqual({ objectKind: "mouthable", mouthableStatus: "putAwaySafely" });
-    expect(gameState.parentMorale).toBeGreaterThan(moraleBeforeFishing - 1);
-  });
-
-  it("only one thing fits in his mouth at a time", () => {
-    let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheBathroom, cyrus: besideTheSinkCabinet });
-    gameState = doInteraction(gameState, "cyrus", "openObject", "kitchenSinkCabinet");
-    gameState = doInteraction(gameState, "cyrus", "putObjectInMouth", "kitchenDishSponge");
-    expect(availableActions(gameState, "cyrus").some((action) => action.startsWith("putObjectInMouth"))).toBe(false);
   });
 });
 
@@ -209,41 +164,19 @@ describe("the parent's Pick up ability", () => {
 });
 
 describe("knocking things over and mess", () => {
-  it("a breakable vase costs morale when it falls, and the parent can clean it up", () => {
+  it("a breakable vase costs sanity when it falls, and the parent can clean it up", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: besideTheVase, cyrus: besideTheVase });
-    gameState = { ...gameState, clutterItems: [] };
+    gameState = { ...gameState, looseItems: [] };
     gameState = doInteraction(gameState, "cyrus", "pullObjectDown", "livingRoomVase");
-    expect(gameState.parentMorale).toBe(70 - gameTuning.parentMoraleLostWhenSomethingBreaks);
+    expect(gameState.parentSanity).toBe(70 - gameTuning.parentSanityLostWhenSomethingBreaks);
     expect(gameState.recentHappenings.at(-1)?.description).toContain("CRASH");
 
-    // While it's on the floor it slowly drains morale.
-    const moraleBeforeWaiting = gameState.parentMorale;
+    // While it's on the floor it slowly drains sanity.
+    const sanityBeforeWaiting = gameState.parentSanity;
     gameState = advanceGameClock(gameState, 10_000);
-    expect(gameState.parentMorale).toBeCloseTo(moraleBeforeWaiting - 10 * gameTuning.parentMoraleDrainPerMessItemPerSecond);
+    expect(gameState.parentSanity).toBeCloseTo(sanityBeforeWaiting - 10 * gameTuning.parentSanityDrainPerMessItemPerSecond);
 
     gameState = doInteraction(gameState, "parent", "cleanUpObject", "livingRoomVase");
     expect(gameState.objectStates.livingRoomVase).toEqual({ objectKind: "tippable", tippableStatus: "cleanedUp" });
-  });
-});
-
-describe("the tidy-up rush", () => {
-  it("lets the parent put clutter away while Cyrus, asleep, can't do anything", () => {
-    const tidyUpState = startRound(createInitialGameState({ randomSeed: 11 }));
-    const firstClutterItem = tidyUpState.clutterItems[0];
-    if (!firstClutterItem) {
-      throw new Error("expected starting clutter");
-    }
-    const parentNextToClutter: GameState = {
-      ...tidyUpState,
-      playerPositions: { ...tidyUpState.playerPositions, parent: firstClutterItem.position },
-    };
-    expect(getAvailableInteractions(parentNextToClutter, "cyrus")).toEqual([]);
-    const afterPuttingAway = doInteraction(
-      parentNextToClutter,
-      "parent",
-      "putClutterAway",
-      firstClutterItem.clutterItemIdentifier,
-    );
-    expect(afterPuttingAway.clutterItems[0]?.isPutAway).toBe(true);
   });
 });

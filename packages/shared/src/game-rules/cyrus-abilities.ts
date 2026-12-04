@@ -1,6 +1,6 @@
 import { addRecentHappening, type CyrusAbility, type CyrusStatus, type GameState } from "./game-state.ts";
 import { pressEscapeFromContainment } from "./power-ups.ts";
-import { changeParentMorale, recordBooBoo } from "./round-rules.ts";
+import { changeParentSanity, recordBooBoo } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
 
 /**
@@ -196,11 +196,11 @@ export function advanceCyrusAbilityTimers(gameState: GameState, elapsedMilliseco
 
   // Crying and a dirty diaper both wear the parent down every second they go on.
   const secondsElapsed = elapsedMilliseconds / 1000;
-  const moraleDrainPerSecond =
-    (cyrusStatus.isCrying ? gameTuning.parentMoraleDrainPerSecondWhileCyrusCries : 0) +
-    (cyrusStatus.hasDirtyDiaper ? gameTuning.parentMoraleDrainPerSecondWhileDiaperIsDirty : 0);
-  if (moraleDrainPerSecond > 0) {
-    updatedState = changeParentMorale(updatedState, -moraleDrainPerSecond * secondsElapsed);
+  const sanityDrainPerSecond =
+    (cyrusStatus.isCrying ? gameTuning.parentSanityDrainPerSecondWhileCyrusCries : 0) +
+    (cyrusStatus.hasDirtyDiaper ? gameTuning.parentSanityDrainPerSecondWhileDiaperIsDirty : 0);
+  if (sanityDrainPerSecond > 0) {
+    updatedState = changeParentSanity(updatedState, -sanityDrainPerSecond * secondsElapsed);
     if (updatedState.phase === "finished") {
       return updatedState;
     }

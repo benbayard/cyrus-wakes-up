@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { looseItemDefinitions } from "../apartment/index.ts";
 import { gameTuning } from "../game-rules/index.ts";
 import { generateChaosBotEvents, runScriptedRound } from "./index.ts";
 
@@ -10,10 +11,10 @@ import { generateChaosBotEvents, runScriptedRound } from "./index.ts";
 const momentCyrusWakesUp = gameTuning.tidyUpRushDurationInMilliseconds;
 
 describe("scripted rounds", () => {
-  it("a parent who keeps up (morale topped up every 20 s, like finishing tasks) wins when Cyrus falls asleep", () => {
+  it("a parent who keeps up (sanity topped up every 20 s, like finishing tasks) wins when Cyrus falls asleep", () => {
     const keepingUpWithChores = Array.from({ length: 20 }, (_unused, choreIndex) => ({
       happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + choreIndex * 20_000,
-      event: { kind: "changeParentMorale" as const, moraleChange: 20 },
+      event: { kind: "changeParentSanity" as const, sanityChange: 20 },
     }));
     const { finalGameState } = runScriptedRound({ randomSeed: 42, scriptedEvents: keepingUpWithChores });
     expect(finalGameState.winningRole).toBe("parent");
@@ -23,7 +24,7 @@ describe("scripted rounds", () => {
   it("a parent who ignores every task ticket (and the mess) is worn down and loses", () => {
     const { finalGameState } = runScriptedRound({ randomSeed: 42, scriptedEvents: [] });
     expect(finalGameState.winningRole).toBe("cyrus");
-    expect(finalGameState.roundEndReason).toBe("parentMoraleRanOut");
+    expect(finalGameState.roundEndReason).toBe("parentSanityRanOut");
     expect(finalGameState.recentHappenings.some((happening) => happening.description.startsWith("Missed"))).toBe(true);
   });
 
@@ -33,9 +34,13 @@ describe("scripted rounds", () => {
       scriptedEvents: [
         {
           happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 10_000,
-          event: { kind: "changeParentMorale", moraleChange: 30 },
+          event: { kind: "changeParentSanity", sanityChange: 30 },
         },
         { happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 20_000, event: { kind: "booBoo" } },
+        {
+          happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 50_000,
+          event: { kind: "changeParentSanity", sanityChange: 30 },
+        },
         { happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 60_000, event: { kind: "booBoo" } },
         { happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + 90_000, event: { kind: "booBoo" } },
       ],
@@ -63,8 +68,11 @@ describe("scripted rounds", () => {
   it("the same seed always produces the same messy apartment", () => {
     const firstRound = runScriptedRound({ randomSeed: 2026, scriptedEvents: [] });
     const secondRound = runScriptedRound({ randomSeed: 2026, scriptedEvents: [] });
-    expect(firstRound.finalGameState.clutterItems).toEqual(secondRound.finalGameState.clutterItems);
-    expect(firstRound.finalGameState.clutterItems).toHaveLength(gameTuning.startingClutterItemCount);
+    expect(firstRound.finalGameState.looseItems).toEqual(secondRound.finalGameState.looseItems);
+    const alwaysThereItemCount = looseItemDefinitions.filter(
+      (looseItemDefinition) => !looseItemDefinition.isRandomClutter,
+    ).length;
+    expect(firstRound.finalGameState.looseItems).toHaveLength(alwaysThereItemCount + gameTuning.startingRandomClutterCount);
   });
 });
 
@@ -84,27 +92,35 @@ describe("chaos bot invariants (property-based)", () => {
         });
 
         for (const gameState of everyGameStateInOrder) {
-          expect(gameState.parentMorale).toBeGreaterThanOrEqual(0);
-          expect(gameState.parentMorale).toBeLessThanOrEqual(gameTuning.maximumParentMorale);
+          expect(gameState.parentSanity).toBeGreaterThanOrEqual(0);
+          expect(gameState.parentSanity).toBeLessThanOrEqual(gameTuning.maximumParentSanity);
           expect(gameState.booBooCount).toBeLessThanOrEqual(gameTuning.booBooCountThatEndsTheRound);
           // A winner exists exactly when the round is over.
           expect(gameState.winningRole !== null).toBe(gameState.phase === "finished");
-          // The wobble meter stays a fraction, and the Uh-oh timer runs exactly while something's in his mouth.
+          // The wobble meter stays a fraction.
           expect(gameState.cyrusStatus.wobbleMeterFraction).toBeGreaterThanOrEqual(0);
           expect(gameState.cyrusStatus.wobbleMeterFraction).toBeLessThan(1);
-          expect(gameState.cyrusStatus.uhOhMillisecondsRemaining !== null).toBe(
-            gameState.cyrusStatus.mouthedObjectIdentifier !== null,
-          );
           // A carried Cyrus is wherever the parent is, and can't be on furniture at the same time.
           if (gameState.cyrusStatus.isBeingCarried) {
             expect(gameState.playerPositions.cyrus).toEqual(gameState.playerPositions.parent);
             expect(gameState.cyrusStatus.climbingObjectIdentifier).toBeNull();
           }
-          // At most one thing is ever in his mouth.
-          const objectsInMouth = Object.values(gameState.objectStates).filter(
-            (objectState) => objectState.objectKind === "mouthable" && objectState.mouthableStatus === "inCyrusMouth",
+          // Every loose item is in exactly one place, and the hands agree with the items:
+          // at most one thing in Cyrus's hands, at most one in the parent's, and each is the one they're recorded as holding.
+          const itemsInCyrusHands = gameState.looseItems.filter((looseItem) => looseItem.whereabouts.kind === "inCyrusHands");
+          const itemsCarriedByParent = gameState.looseItems.filter(
+            (looseItem) => looseItem.whereabouts.kind === "carriedByParent",
           );
-          expect(objectsInMouth.length).toBeLessThanOrEqual(1);
+          expect(itemsInCyrusHands.map((looseItem) => looseItem.looseItemIdentifier)).toEqual(
+            gameState.cyrusStatus.itemInCyrusHands ? [gameState.cyrusStatus.itemInCyrusHands.looseItemIdentifier] : [],
+          );
+          expect(itemsCarriedByParent.map((looseItem) => looseItem.looseItemIdentifier)).toEqual(
+            gameState.parentStatus.carriedLooseItemIdentifier ? [gameState.parentStatus.carriedLooseItemIdentifier] : [],
+          );
+          // No item is ever duplicated (it moves between places, it never gets copied).
+          expect(new Set(gameState.looseItems.map((looseItem) => looseItem.looseItemIdentifier)).size).toBe(
+            gameState.looseItems.length,
+          );
           // Ability bookkeeping stays sane: no negative cooldowns, never more diapers than allowed.
           for (const cooldownRemaining of Object.values(gameState.cyrusStatus.abilityCooldownMillisecondsRemaining)) {
             expect(cooldownRemaining).toBeGreaterThanOrEqual(0);

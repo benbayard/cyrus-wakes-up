@@ -4,13 +4,14 @@ import {
   advanceGameClock,
   applyInteraction,
   applyReportedPosition,
-  changeParentMorale,
+  changeParentSanity,
   createInitialGameState,
   forfeitRound,
   type GameState,
   getAvailableInteractions,
   type PlayerRole,
-  putClutterItemAway,
+  pickUpLooseItem,
+  putCarriedLooseItemAway,
   recordBooBoo,
   startHoldingInteraction,
   startRound,
@@ -30,8 +31,9 @@ import { createSeededRandomNumberGenerator } from "../random/index.ts";
 
 export type ScriptedRoundEvent =
   | { readonly kind: "booBoo" }
-  | { readonly kind: "changeParentMorale"; readonly moraleChange: number }
-  | { readonly kind: "putClutterItemAway"; readonly clutterItemIdentifier: string }
+  | { readonly kind: "changeParentSanity"; readonly sanityChange: number }
+  /** The parent tidies one loose item in an instant (picked up and put away, wherever they are standing). */
+  | { readonly kind: "tidyLooseItemInstantly"; readonly looseItemIdentifier: string }
   | { readonly kind: "playerForfeits"; readonly forfeitingRole: PlayerRole }
   /** Takes a step in some direction (as a phone would report it), for chaos testing. */
   | { readonly kind: "playerSteps"; readonly role: PlayerRole; readonly stepAlongX: number; readonly stepAlongZ: number }
@@ -54,10 +56,18 @@ export function applyScriptedRoundEvent(gameState: GameState, scriptedEvent: Scr
   switch (scriptedEvent.kind) {
     case "booBoo":
       return recordBooBoo(gameState);
-    case "changeParentMorale":
-      return changeParentMorale(gameState, scriptedEvent.moraleChange);
-    case "putClutterItemAway":
-      return putClutterItemAway(gameState, scriptedEvent.clutterItemIdentifier);
+    case "changeParentSanity":
+      return changeParentSanity(gameState, scriptedEvent.sanityChange);
+    case "tidyLooseItemInstantly": {
+      const looseItem = gameState.looseItems.find(
+        (candidateItem) => candidateItem.looseItemIdentifier === scriptedEvent.looseItemIdentifier,
+      );
+      // Only items lying on the floor, and only with empty hands, so the instant tidy never loses anything.
+      if (looseItem?.whereabouts.kind !== "onFloor" || gameState.parentStatus.carriedLooseItemIdentifier !== null) {
+        return gameState;
+      }
+      return putCarriedLooseItemAway(pickUpLooseItem(gameState, scriptedEvent.looseItemIdentifier));
+    }
     case "playerForfeits":
       return forfeitRound(gameState, scriptedEvent.forfeitingRole);
     case "playerSteps": {
@@ -158,10 +168,10 @@ export function generateChaosBotEvents(options: {
       return { happensAtMillisecondsSinceRoundStart, event: { kind: "booBoo" } };
     }
     if (eventKindRoll < 0.15) {
-      // Morale swings between -30 and +30, like a mix of cries, finished tasks and coffee.
+      // Sanity swings between -30 and +30, like a mix of cries, finished tasks and coffee.
       return {
         happensAtMillisecondsSinceRoundStart,
-        event: { kind: "changeParentMorale", moraleChange: Math.round((nextRandomNumber() - 0.5) * 60) },
+        event: { kind: "changeParentSanity", sanityChange: Math.round((nextRandomNumber() - 0.5) * 60) },
       };
     }
     if (eventKindRoll < 0.6) {

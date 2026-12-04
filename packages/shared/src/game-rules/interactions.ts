@@ -3,11 +3,26 @@ import {
   distanceFromPositionToFootprint,
   type FloorPosition,
   getInteractiveObjectDefinition,
+  getLooseItemDefinition,
+  getLooseItemHomeDefinition,
   interactiveObjectDefinitions,
+  looseItemHomeDefinitions,
 } from "../apartment/index.ts";
 import { addRecentHappening, type GameState, type InteractiveObjectState, type PlayerRole } from "./game-state.ts";
+import {
+  countLooseItemsPutAwayInHome,
+  dropCarriedLooseItem,
+  dumpOutLooseItemHome,
+  getLooseItemDisplayName,
+  getLooseItemHomeFootprint,
+  isLooseItemHomeOpenToCyrus,
+  pickUpLooseItem,
+  putCarriedLooseItemAway,
+  startGrabbingLooseItem,
+  takeLooseItemFromCyrus,
+} from "./loose-item-rules.ts";
 import { pressEscapeFromContainment } from "./power-ups.ts";
-import { changeParentMorale, putClutterItemAway, putCyrusDownWherever } from "./round-rules.ts";
+import { changeParentSanity, putCyrusDownWherever } from "./round-rules.ts";
 import { completeTaskStep, getNextStepOfTicket, getTaskStepHoldDuration } from "./task-tickets.ts";
 import { gameTuning } from "./tuning.ts";
 
@@ -23,13 +38,16 @@ export type InteractionAction =
   // Cyrus
   | "openObject"
   | "pullObjectDown"
-  | "putObjectInMouth"
   | "climbOnto"
+  | "grabLooseItem"
+  | "dumpOutLooseItemHome"
   // Parent
   | "closeObject"
   | "cleanUpObject"
-  | "putClutterAway"
-  | "fishObjectOutOfMouth"
+  | "pickUpLooseItem"
+  | "putLooseItemAway"
+  | "dropCarriedLooseItem"
+  | "takeLooseItemFromCyrus"
   | "pickUpCyrus"
   | "rescueCyrusOffFurniture"
   | "putCyrusDown"
@@ -49,7 +67,7 @@ export type InteractionInputSlot = "contextButton" | "pickUpButton";
 
 export interface InteractionRequest {
   readonly action: InteractionAction;
-  /** The object, clutter item, or null for actions aimed at Cyrus himself. */
+  /** The object, loose item or loose-item home, or null for actions aimed at Cyrus himself (or at whatever the parent is carrying). */
   readonly targetIdentifier: string | null;
 }
 
@@ -70,23 +88,12 @@ export interface AvailableInteraction extends Omit<InteractionCandidate, "holdDu
 }
 
 const emergencyPriority = 0;
+/** Things you're in the middle of: putting Cyrus down, putting away what you carry, dumping the box you're next to. */
 const carryingPriority = 1;
 const ordinaryPriority = 2;
 
 function getObjectState(gameState: GameState, objectIdentifier: string): InteractiveObjectState | undefined {
   return gameState.objectStates[objectIdentifier];
-}
-
-function isMouthableObjectReachable(gameState: GameState, mouthableObjectIdentifier: string): boolean {
-  const objectDefinition = getInteractiveObjectDefinition(mouthableObjectIdentifier);
-  if (objectDefinition?.objectKind !== "mouthable") {
-    return false;
-  }
-  if (objectDefinition.hiddenInsideObjectIdentifier === null) {
-    return true;
-  }
-  const containerState = getObjectState(gameState, objectDefinition.hiddenInsideObjectIdentifier);
-  return containerState?.objectKind === "openable" && containerState.isOpen;
 }
 
 /** Every object-based interaction within reach of `playerPosition`, before role/phase filtering. */
@@ -156,27 +163,6 @@ function findObjectInteractionsInReach(
         break;
       }
 
-      case "mouthable": {
-        const distanceInMetres = distanceBetweenFloorPositions(playerPosition, objectDefinition.position);
-        if (
-          role === "cyrus" &&
-          distanceInMetres <= reach &&
-          objectState?.objectKind === "mouthable" &&
-          objectState.mouthableStatus === "lyingAround" &&
-          gameState.cyrusStatus.mouthedObjectIdentifier === null &&
-          isMouthableObjectReachable(gameState, objectDefinition.objectIdentifier)
-        ) {
-          availableInteractions.push({
-            action: "putObjectInMouth",
-            targetIdentifier: objectDefinition.objectIdentifier,
-            buttonLabel: `Taste the ${objectName}`,
-            distanceInMetres,
-            priority: ordinaryPriority,
-          });
-        }
-        break;
-      }
-
       case "climbable": {
         const distanceInMetres = distanceFromPositionToFootprint(playerPosition, objectDefinition.footprint);
         if (role === "cyrus" && distanceInMetres <= reach && gameState.cyrusStatus.climbingObjectIdentifier === null) {
@@ -196,14 +182,93 @@ function findObjectInteractionsInReach(
     }
   }
 
-  if (role === "parent") {
-    for (const clutterItem of gameState.clutterItems) {
-      const distanceInMetres = distanceBetweenFloorPositions(playerPosition, clutterItem.position);
-      if (!clutterItem.isPutAway && distanceInMetres <= reach) {
+  return availableInteractions;
+}
+
+/**
+ * Loose items for the parent: pick one up (hands empty), put it away (standing at its
+ * home), or drop it (the Pick up button, so the context button stays free).
+ */
+function findParentLooseItemInteractions(gameState: GameState): InteractionCandidate[] {
+  const parentPosition = gameState.playerPositions.parent;
+  const reach = gameTuning.interactionReachInMetres;
+  const carriedLooseItemIdentifier = gameState.parentStatus.carriedLooseItemIdentifier;
+
+  if (carriedLooseItemIdentifier !== null) {
+    const homeIdentifier = getLooseItemDefinition(carriedLooseItemIdentifier)?.homeIdentifier;
+    const homeFootprint = homeIdentifier ? getLooseItemHomeFootprint(homeIdentifier) : undefined;
+    const homeName = homeIdentifier ? getLooseItemHomeDefinition(homeIdentifier)?.displayName : undefined;
+    const availableInteractions: InteractionCandidate[] = [];
+    if (homeFootprint) {
+      const distanceInMetres = distanceFromPositionToFootprint(parentPosition, homeFootprint);
+      if (distanceInMetres <= reach) {
         availableInteractions.push({
-          action: "putClutterAway",
-          targetIdentifier: clutterItem.clutterItemIdentifier,
-          buttonLabel: "Put this away",
+          action: "putLooseItemAway",
+          targetIdentifier: carriedLooseItemIdentifier,
+          buttonLabel: `Put in the ${homeName ?? "box"}`,
+          distanceInMetres,
+          priority: carryingPriority,
+        });
+      }
+    }
+    // Carrying Cyrus too? Then the Pick up button is "Put down" for him, so no dropping until he's down.
+    if (!gameState.cyrusStatus.isBeingCarried) {
+      availableInteractions.push({
+        action: "dropCarriedLooseItem",
+        targetIdentifier: null,
+        buttonLabel: "Drop it",
+        distanceInMetres: 0,
+        priority: carryingPriority,
+        inputSlot: "pickUpButton",
+      });
+    }
+    return availableInteractions;
+  }
+
+  if (gameState.cyrusStatus.isBeingCarried) {
+    // Hands full of baby.
+    return [];
+  }
+  return gameState.looseItems.flatMap((looseItem): InteractionCandidate[] => {
+    if (looseItem.whereabouts.kind !== "onFloor") {
+      return [];
+    }
+    const distanceInMetres = distanceBetweenFloorPositions(parentPosition, looseItem.whereabouts.position);
+    if (distanceInMetres > reach) {
+      return [];
+    }
+    return [
+      {
+        action: "pickUpLooseItem",
+        targetIdentifier: looseItem.looseItemIdentifier,
+        buttonLabel: `Pick up the ${getLooseItemDisplayName(looseItem.looseItemIdentifier)}`,
+        distanceInMetres,
+        priority: ordinaryPriority,
+      },
+    ];
+  });
+}
+
+/** Loose items for Cyrus: grab something mouthable off the floor, or dump out a home that has things in it. */
+function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandidate[] {
+  const cyrusPosition = gameState.playerPositions.cyrus;
+  const reach = gameTuning.interactionReachInMetres;
+  const availableInteractions: InteractionCandidate[] = [];
+
+  if (gameState.cyrusStatus.itemInCyrusHands === null) {
+    for (const looseItem of gameState.looseItems) {
+      if (
+        looseItem.whereabouts.kind !== "onFloor" ||
+        !getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth
+      ) {
+        continue;
+      }
+      const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, looseItem.whereabouts.position);
+      if (distanceInMetres <= reach) {
+        availableInteractions.push({
+          action: "grabLooseItem",
+          targetIdentifier: looseItem.looseItemIdentifier,
+          buttonLabel: `Grab the ${getLooseItemDisplayName(looseItem.looseItemIdentifier)}`,
           distanceInMetres,
           priority: ordinaryPriority,
         });
@@ -211,6 +276,29 @@ function findObjectInteractionsInReach(
     }
   }
 
+  if (gameState.cyrusStatus.dumpOutCooldownMillisecondsRemaining <= 0) {
+    for (const homeDefinition of looseItemHomeDefinitions) {
+      const homeFootprint = getLooseItemHomeFootprint(homeDefinition.homeIdentifier);
+      if (
+        !homeFootprint ||
+        !isLooseItemHomeOpenToCyrus(gameState, homeDefinition.homeIdentifier) ||
+        countLooseItemsPutAwayInHome(gameState, homeDefinition.homeIdentifier) === 0
+      ) {
+        continue;
+      }
+      const distanceInMetres = distanceFromPositionToFootprint(cyrusPosition, homeFootprint);
+      if (distanceInMetres <= reach) {
+        availableInteractions.push({
+          action: "dumpOutLooseItemHome",
+          targetIdentifier: homeDefinition.homeIdentifier,
+          buttonLabel: `Dump the ${homeDefinition.displayName}`,
+          distanceInMetres,
+          // Beats climbing the toy box he's standing next to: dumping it is the better prank.
+          priority: carryingPriority,
+        });
+      }
+    }
+  }
   return availableInteractions;
 }
 
@@ -283,12 +371,12 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
     });
   }
 
-  if (cyrusStatus.mouthedObjectIdentifier !== null && isCyrusInReach) {
-    const mouthedObjectName = getInteractiveObjectDefinition(cyrusStatus.mouthedObjectIdentifier)?.displayName ?? "it";
+  // Whatever he's grabbing or chewing: take it (it ends up in your hands, anything you held gets dropped).
+  if (cyrusStatus.itemInCyrusHands !== null && isCyrusInReach) {
     availableInteractions.push({
-      action: "fishObjectOutOfMouth",
+      action: "takeLooseItemFromCyrus",
       targetIdentifier: null,
-      buttonLabel: `Fish out the ${mouthedObjectName}!`,
+      buttonLabel: `Take the ${getLooseItemDisplayName(cyrusStatus.itemInCyrusHands.looseItemIdentifier)}!`,
       distanceInMetres: distanceToCyrus,
       priority: emergencyPriority,
     });
@@ -320,7 +408,8 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
       priority: emergencyPriority,
       inputSlot: "pickUpButton",
     });
-  } else if (parentStatus.pickUpCooldownMillisecondsRemaining <= 0) {
+  } else if (parentStatus.pickUpCooldownMillisecondsRemaining <= 0 && parentStatus.carriedLooseItemIdentifier === null) {
+    // Hands full with a loose item: the Pick up button is "Drop it" instead (see findParentLooseItemInteractions).
     availableInteractions.push({
       action: "pickUpCyrus",
       targetIdentifier: null,
@@ -363,20 +452,24 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
             },
           ];
     }
-    availableInteractions = findObjectInteractionsInReach(gameState, "cyrus", gameState.playerPositions.cyrus);
+    availableInteractions = [
+      ...findObjectInteractionsInReach(gameState, "cyrus", gameState.playerPositions.cyrus),
+      ...findCyrusLooseItemInteractions(gameState),
+    ];
   } else {
     if (phase !== "tidyUpRush" && phase !== "cyrusAwake") {
       return [];
     }
     const interactionsWithCyrus = phase === "cyrusAwake" ? findParentInteractionsWithCyrus(gameState) : [];
-    // Hands full: while carrying Cyrus the parent can only deal with Cyrus.
-    const objectInteractions = cyrusStatus.isBeingCarried
+    // Hands full: while carrying Cyrus or a loose item, chores and furniture have to wait.
+    const areParentHandsFull = cyrusStatus.isBeingCarried || gameState.parentStatus.carriedLooseItemIdentifier !== null;
+    const objectInteractions = areParentHandsFull
       ? []
       : [
           ...findObjectInteractionsInReach(gameState, "parent", gameState.playerPositions.parent),
           ...(phase === "cyrusAwake" ? findTaskStepInteractions(gameState) : []),
         ];
-    availableInteractions = [...interactionsWithCyrus, ...objectInteractions];
+    availableInteractions = [...interactionsWithCyrus, ...findParentLooseItemInteractions(gameState), ...objectInteractions];
   }
 
   return availableInteractions
@@ -447,7 +540,7 @@ export function applyInteraction(
       const didItBreak = objectDefinition?.objectKind === "tippable" && objectDefinition.breaksWhenItFalls;
       let updatedState = setObjectState(gameState, targetIdentifier, { objectKind: "tippable", tippableStatus: "onFloor" });
       if (didItBreak) {
-        updatedState = changeParentMorale(updatedState, -gameTuning.parentMoraleLostWhenSomethingBreaks);
+        updatedState = changeParentSanity(updatedState, -gameTuning.parentSanityLostWhenSomethingBreaks);
       }
       return {
         gameState: addRecentHappening(
@@ -460,54 +553,30 @@ export function applyInteraction(
 
     case "cleanUpObject":
       return {
-        gameState: changeParentMorale(
+        gameState: changeParentSanity(
           setObjectState(gameState, targetIdentifier, { objectKind: "tippable", tippableStatus: "cleanedUp" }),
-          gameTuning.parentMoraleGainedForCleaningUp,
+          gameTuning.parentSanityGainedForCleaningUp,
         ),
         wasApplied: true,
       };
 
-    case "putClutterAway":
-      return { gameState: putClutterItemAway(gameState, targetIdentifier), wasApplied: true };
+    case "pickUpLooseItem":
+      return { gameState: pickUpLooseItem(gameState, targetIdentifier), wasApplied: true };
 
-    case "putObjectInMouth": {
-      const updatedState = setObjectState(gameState, targetIdentifier, {
-        objectKind: "mouthable",
-        mouthableStatus: "inCyrusMouth",
-      });
-      return {
-        gameState: addRecentHappening(
-          {
-            ...updatedState,
-            cyrusStatus: {
-              ...updatedState.cyrusStatus,
-              mouthedObjectIdentifier: targetIdentifier,
-              uhOhMillisecondsRemaining: gameTuning.uhOhTimerDurationInMilliseconds,
-            },
-          },
-          `Uh-oh! Cyrus put the ${targetName} in his mouth!`,
-        ),
-        wasApplied: true,
-      };
-    }
+    case "putLooseItemAway":
+      return { gameState: putCarriedLooseItemAway(gameState), wasApplied: true };
 
-    case "fishObjectOutOfMouth": {
-      const mouthedObjectIdentifier = gameState.cyrusStatus.mouthedObjectIdentifier ?? "";
-      const updatedState = setObjectState(gameState, mouthedObjectIdentifier, {
-        objectKind: "mouthable",
-        mouthableStatus: "putAwaySafely",
-      });
-      return {
-        gameState: changeParentMorale(
-          {
-            ...updatedState,
-            cyrusStatus: { ...updatedState.cyrusStatus, mouthedObjectIdentifier: null, uhOhMillisecondsRemaining: null },
-          },
-          gameTuning.parentMoraleGainedForFishingSomethingOut,
-        ),
-        wasApplied: true,
-      };
-    }
+    case "dropCarriedLooseItem":
+      return { gameState: dropCarriedLooseItem(gameState), wasApplied: true };
+
+    case "takeLooseItemFromCyrus":
+      return { gameState: takeLooseItemFromCyrus(gameState), wasApplied: true };
+
+    case "grabLooseItem":
+      return { gameState: startGrabbingLooseItem(gameState, targetIdentifier), wasApplied: true };
+
+    case "dumpOutLooseItemHome":
+      return { gameState: dumpOutLooseItemHome(gameState, targetIdentifier), wasApplied: true };
 
     case "climbOnto": {
       const objectDefinition = getInteractiveObjectDefinition(targetIdentifier);
@@ -530,12 +599,14 @@ export function applyInteraction(
     case "pickUpCyrus":
     case "rescueCyrusOffFurniture": {
       const isFreeRescue = requestedInteraction.action === "rescueCyrusOffFurniture";
+      // A rescue is allowed with your hands full: whatever you were carrying hits the floor.
+      const stateWithParentHandsFree = dropCarriedLooseItem(gameState);
       return {
         gameState: {
-          ...gameState,
-          playerPositions: { ...gameState.playerPositions, cyrus: gameState.playerPositions.parent },
+          ...stateWithParentHandsFree,
+          playerPositions: { ...stateWithParentHandsFree.playerPositions, cyrus: gameState.playerPositions.parent },
           cyrusStatus: {
-            ...gameState.cyrusStatus,
+            ...stateWithParentHandsFree.cyrusStatus,
             isBeingCarried: true,
             climbingObjectIdentifier: null,
             wobbleMeterFraction: 0,
@@ -543,7 +614,7 @@ export function applyInteraction(
             containment: null,
           },
           parentStatus: {
-            ...gameState.parentStatus,
+            ...stateWithParentHandsFree.parentStatus,
             carryMillisecondsRemaining: gameTuning.parentMaximumCarryDurationInMilliseconds,
             isCurrentCarryAFreeRescue: isFreeRescue,
           },
@@ -662,20 +733,20 @@ function completeHeldInteraction(
       return completeTaskStep(gameState, Number(targetIdentifier));
     case "sootheCyrus":
       return addRecentHappening(
-        changeParentMorale(
+        changeParentSanity(
           { ...gameState, cyrusStatus: { ...gameState.cyrusStatus, isCrying: false } },
-          gameTuning.parentMoraleGainedForSoothing,
+          gameTuning.parentSanityGainedForSoothing,
         ),
         "Shhh… Cyrus is calm again.",
       );
     case "changeDiaper":
       return addRecentHappening(
-        changeParentMorale(
+        changeParentSanity(
           {
             ...gameState,
             cyrusStatus: { ...gameState.cyrusStatus, hasDirtyDiaper: false, dirtyDiaperMillisecondsElapsed: 0 },
           },
-          gameTuning.parentMoraleGainedForChangingDiaper,
+          gameTuning.parentSanityGainedForChangingDiaper,
         ),
         "Fresh diaper!",
       );

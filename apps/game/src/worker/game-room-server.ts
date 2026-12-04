@@ -30,7 +30,7 @@ import { sendGameRoomMessageToConnection } from "./send-typed-message.ts";
 /**
  * One Durable Object per match: the referee.
  *
- * It owns the game state (clock, morale, boo-boos) and advances it 10 times a second
+ * It owns the game state (clock, sanity, boo-boos) and advances it 10 times a second
  * using the pure rules from @cyrus/shared/game-rules. Phones report their own movement;
  * the room checks it and relays it to the other phone. If a phone drops, the clock
  * pauses for up to 30 seconds while it reconnects, after which the other player wins.

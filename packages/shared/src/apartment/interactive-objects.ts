@@ -23,13 +23,11 @@ interface InteractiveObjectBase {
   readonly greyboxColor: string;
 }
 
-/** Drawers, cabinets, lids. Opening one may reveal something Cyrus can put in his mouth. */
+/** Drawers, cabinets, lids. Opening one lets Cyrus dump out anything put away inside (see loose-items.ts). */
 export interface OpenableObjectDefinition extends InteractiveObjectBase {
   readonly objectKind: "openable";
   readonly footprint: FloorFootprint;
   readonly heightInMetres: number;
-  /** A mouthable object hidden inside, reachable only while this is open. */
-  readonly revealsMouthableObjectIdentifier: string | null;
   /** Which baby-proofing power-up locks it: cabinet locks for doors and lids, latches for drawers. */
   readonly lockedBy: "cabinetLock" | "drawerLatch";
 }
@@ -40,14 +38,6 @@ export interface TippableObjectDefinition extends InteractiveObjectBase {
   readonly position: FloorPosition;
   readonly restingHeightInMetres: number;
   readonly breaksWhenItFalls: boolean;
-}
-
-/** Small things Cyrus can put in his mouth, which starts the Uh-oh timer. */
-export interface MouthableObjectDefinition extends InteractiveObjectBase {
-  readonly objectKind: "mouthable";
-  readonly position: FloorPosition;
-  /** Hidden inside an openable until it's opened (e.g. the sponge under the sink). */
-  readonly hiddenInsideObjectIdentifier: string | null;
 }
 
 /** Low furniture Cyrus can climb onto. Standing on it fills his wobble meter. */
@@ -77,7 +67,6 @@ export interface SolidFurnitureDefinition extends InteractiveObjectBase {
 export type InteractiveObjectDefinition =
   | OpenableObjectDefinition
   | TippableObjectDefinition
-  | MouthableObjectDefinition
   | ClimbableObjectDefinition
   | StationObjectDefinition
   | SolidFurnitureDefinition;
@@ -141,14 +130,6 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     restingHeightInMetres: 0.55,
     breaksWhenItFalls: true,
   },
-  {
-    objectKind: "mouthable",
-    objectIdentifier: "livingRoomCrayon",
-    displayName: "crayon",
-    greyboxColor: "#d63a3a",
-    position: { x: 3.4, z: 4.3 },
-    hiddenInsideObjectIdentifier: null,
-  },
 
   // ── Kitchen (x 6–12, z 0–5) ─────────────────────────────────────────────────
   {
@@ -166,7 +147,6 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     greyboxColor: "#b9ad97",
     footprint: { centre: { x: 7.6, z: 0.75 }, widthAlongX: 0.6, depthAlongZ: 0.1 },
     heightInMetres: 0.75,
-    revealsMouthableObjectIdentifier: null,
     lockedBy: "drawerLatch",
   },
   {
@@ -176,16 +156,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     greyboxColor: "#b9ad97",
     footprint: { centre: { x: 9.4, z: 0.75 }, widthAlongX: 0.8, depthAlongZ: 0.1 },
     heightInMetres: 0.55,
-    revealsMouthableObjectIdentifier: "kitchenDishSponge",
     lockedBy: "cabinetLock",
-  },
-  {
-    objectKind: "mouthable",
-    objectIdentifier: "kitchenDishSponge",
-    displayName: "dish sponge",
-    greyboxColor: "#e8d84a",
-    position: { x: 9.4, z: 1.05 },
-    hiddenInsideObjectIdentifier: "kitchenSinkCabinet",
   },
   {
     objectKind: "tippable",
@@ -196,24 +167,8 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     restingHeightInMetres: 0.9,
     breaksWhenItFalls: false,
   },
-  {
-    objectKind: "mouthable",
-    objectIdentifier: "kitchenDogKibble",
-    displayName: "dog kibble",
-    greyboxColor: "#8a5a2a",
-    position: { x: 11.2, z: 4.3 },
-    hiddenInsideObjectIdentifier: null,
-  },
 
   // ── Hallway (x 0–12, z 5–6) ─────────────────────────────────────────────────
-  {
-    objectKind: "mouthable",
-    objectIdentifier: "hallwaySock",
-    displayName: "sock",
-    greyboxColor: "#f0f0f0",
-    position: { x: 7.5, z: 5.5 },
-    hiddenInsideObjectIdentifier: null,
-  },
 
   // ── Nursery (x 0–7, z 6–9) ──────────────────────────────────────────────────
   {
@@ -306,6 +261,14 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     heightInMetres: 0.5,
   },
   {
+    objectKind: "solidFurniture",
+    objectIdentifier: "nurseryLaundryHamper",
+    displayName: "laundry hamper",
+    greyboxColor: "#c9b28f",
+    footprint: { centre: { x: 6.45, z: 8.6 }, widthAlongX: 0.5, depthAlongZ: 0.45 },
+    heightInMetres: 0.6,
+  },
+  {
     objectKind: "tippable",
     objectIdentifier: "nurseryNightLight",
     displayName: "night light",
@@ -323,7 +286,6 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     greyboxColor: "#f7f7f7",
     footprint: { centre: { x: 9.2, z: 8.55 }, widthAlongX: 0.45, depthAlongZ: 0.6 },
     heightInMetres: 0.45,
-    revealsMouthableObjectIdentifier: null,
     lockedBy: "cabinetLock",
   },
   {
@@ -333,16 +295,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     greyboxColor: "#cfd8dc",
     footprint: { centre: { x: 11.6, z: 7.2 }, widthAlongX: 0.5, depthAlongZ: 0.9 },
     heightInMetres: 0.8,
-    revealsMouthableObjectIdentifier: "bathroomToothpaste",
     lockedBy: "cabinetLock",
-  },
-  {
-    objectKind: "mouthable",
-    objectIdentifier: "bathroomToothpaste",
-    displayName: "toothpaste",
-    greyboxColor: "#4a90d9",
-    position: { x: 11.2, z: 7.2 },
-    hiddenInsideObjectIdentifier: "bathroomVanityCabinet",
   },
 ] as const);
 

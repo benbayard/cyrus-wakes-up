@@ -13,6 +13,7 @@ import {
   BooBooMeter,
   CenterBanner,
   CodeTiles,
+  ConfettiBurst,
   ConnectionNotice,
   DividerWithText,
   ErrorToast,
@@ -72,13 +73,13 @@ function PhoneFrame({
 }
 
 function ParentTopBar({
-  moralePercent,
+  sanityPercent,
   moodLabel,
   timeText,
   dayProgress,
   booBooCount,
 }: {
-  readonly moralePercent: number;
+  readonly sanityPercent: number;
   readonly moodLabel: string;
   readonly timeText: string;
   readonly dayProgress: number;
@@ -88,7 +89,7 @@ function ParentTopBar({
     <TopBar
       playerRole="parent"
       opponentName="Mum"
-      moralePercent={moralePercent}
+      sanityPercent={sanityPercent}
       moodLabel={moodLabel}
       timeText={timeText}
       dayProgress={dayProgress}
@@ -100,7 +101,7 @@ function ParentTopBar({
 function TopBar({
   playerRole: role,
   opponentName,
-  moralePercent,
+  sanityPercent,
   moodLabel,
   timeText,
   timeCaption = "until nap",
@@ -109,7 +110,7 @@ function TopBar({
 }: {
   readonly playerRole: PlayerRole;
   readonly opponentName: string;
-  readonly moralePercent: number;
+  readonly sanityPercent: number;
   readonly moodLabel: string;
   readonly timeText: string;
   readonly timeCaption?: string;
@@ -119,7 +120,7 @@ function TopBar({
   return (
     <>
       <HudRegion region="topLeft">
-        <PlayerCard playerRole={role} opponentName={opponentName} moralePercent={moralePercent} moodLabel={moodLabel} />
+        <PlayerCard playerRole={role} opponentName={opponentName} sanityPercent={sanityPercent} moodLabel={moodLabel} />
       </HudRegion>
       <HudRegion region="topCenter">
         <NapClock timeText={timeText} caption={timeCaption} dayProgressFraction={dayProgress} />
@@ -241,7 +242,7 @@ function GalleryScreens() {
           goals={
             <>
               <GoalRow icon="bandage" tone="danger" title="Keep Cyrus safe" detail="Three boo-boos and you lose." />
-              <GoalRow icon="heart" tone="good" title="Keep your cool" detail="Crying and stinky diapers drain your morale." />
+              <GoalRow icon="heart" tone="good" title="Keep your cool" detail="Crying and stinky diapers drain your sanity." />
               <GoalRow
                 icon="sparkle"
                 tone="gold"
@@ -277,7 +278,7 @@ function GalleryScreens() {
                 icon="tear"
                 tone="parent"
                 title="Wear them down"
-                detail="Cry and fill your diaper to drain their morale."
+                detail="Cry and fill your diaper to drain their sanity."
               />
               <GoalRow icon="moon" tone="gold" title="Beat the nap" detail="If you’re safe at nap time, the parent wins." />
             </>
@@ -295,7 +296,7 @@ function GalleryScreens() {
         <TopBar
           playerRole="parent"
           opponentName="Mum"
-          moralePercent={72}
+          sanityPercent={72}
           moodLabel="Coping"
           timeText="Nap"
           timeCaption="in 2 hours"
@@ -318,7 +319,7 @@ function GalleryScreens() {
       </PhoneFrame>
 
       <PhoneFrame title="Parent · busy moment" backdropImageUrl={parentSceneImageUrl}>
-        <ParentTopBar moralePercent={41} moodLabel="Frazzled" timeText="1:53" dayProgress={0.21} booBooCount={1} />
+        <ParentTopBar sanityPercent={41} moodLabel="Frazzled" timeText="1:53" dayProgress={0.21} booBooCount={1} />
         <HudRegion region="leftColumn">
           <AlertCard icon="tear" title="Crying" detail="Stand next to him and hold" tone="urgent" />
           <AlertCard
@@ -344,6 +345,8 @@ function GalleryScreens() {
                     rewardIcon="pacifier"
                     rewardName="a pacifier"
                     isRunningOut={false}
+                    sanityGainText="+10"
+                    sanityLossText={"\u221210"}
                   />
                 ),
               },
@@ -359,6 +362,8 @@ function GalleryScreens() {
                     rewardIcon="lock"
                     rewardName="a cabinet lock"
                     isRunningOut
+                    sanityGainText="+10"
+                    sanityLossText={"\u221210"}
                   />
                 ),
               },
@@ -374,6 +379,8 @@ function GalleryScreens() {
                     rewardIcon="duck"
                     rewardName="a squeaky toy"
                     isRunningOut={false}
+                    sanityGainText="+10"
+                    sanityLossText={"\u221210"}
                   />
                 ),
               },
@@ -396,7 +403,7 @@ function GalleryScreens() {
       </PhoneFrame>
 
       <PhoneFrame title="Parent · emergency" backdropImageUrl={parentSceneImageUrl}>
-        <ParentTopBar moralePercent={58} moodLabel="Coping" timeText="0:41" dayProgress={0.66} booBooCount={2} />
+        <ParentTopBar sanityPercent={58} moodLabel="Coping" timeText="0:41" dayProgress={0.66} booBooCount={2} />
         <HudRegion region="leftColumn">
           <AlertCard icon="alert" title="Uh-oh! Crayon" detail="Fish it out of his mouth" tone="urgent" countdownText="2.4s" />
           <AlertCard
@@ -422,6 +429,8 @@ function GalleryScreens() {
                     rewardIcon="chair"
                     rewardName="a high chair"
                     isRunningOut={false}
+                    sanityGainText="+10"
+                    sanityLossText={"\u221210"}
                   />
                 ),
               },
@@ -460,14 +469,14 @@ function GalleryScreens() {
         <TopBar
           playerRole="cyrus"
           opponentName="Grandma"
-          moralePercent={41}
+          sanityPercent={41}
           moodLabel="Frazzled"
           timeText="1:53"
           dayProgress={0.21}
           booBooCount={1}
         />
         <HudRegion region="leftColumn">
-          <AlertCard icon="tear" title="WAAAH!" detail="Draining their morale" tone="cyrus" />
+          <AlertCard icon="tear" title="WAAAH!" detail="Draining their sanity" tone="cyrus" />
         </HudRegion>
         <HudRegion region="rightColumn">
           <TicketColumn
@@ -485,6 +494,8 @@ function GalleryScreens() {
                     rewardIcon="pacifier"
                     rewardName="a pacifier"
                     isRunningOut={false}
+                    sanityGainText="+10"
+                    sanityLossText={"\u221210"}
                   />
                 ),
               },
@@ -500,6 +511,8 @@ function GalleryScreens() {
                     rewardIcon="lock"
                     rewardName="a cabinet lock"
                     isRunningOut={false}
+                    sanityGainText="+10"
+                    sanityLossText={"\u221210"}
                   />
                 ),
               },
@@ -540,13 +553,14 @@ function GalleryScreens() {
 
       <PhoneFrame title="Result · parent wins" backdropImageUrl={parentSceneImageUrl}>
         <div className="ui-gallery-dimmed-overlay">
+          <ConfettiBurst />
           <MenuCard width={400}>
             <ResultHeader playerRole="parent" hasWon title="You win!" reason="Cyrus fell asleep safe and sound." />
             <div className="ui-gallery-stack">
               <div className="ui-gallery-row">
                 <StatBlock value="2/3" caption="Boo-boos" />
                 <StatBlock value="4" caption="Chores done" />
-                <StatBlock value="38%" caption="Morale left" />
+                <StatBlock value="38%" caption="Sanity left" />
               </div>
               <div className="ui-gallery-row">
                 <BigButton label="Rematch" icon="swap" tone="cyrus" />
@@ -650,9 +664,9 @@ function GalleryComponents() {
       <GallerySection title="Top bar pieces">
         <div className="ui-gallery-row ui-gallery-row-spaced ui-gallery-row-top">
           <div className="ui-gallery-stack">
-            <PlayerCard playerRole="parent" opponentName="Mum" moralePercent={82} moodLabel="Calm" />
-            <PlayerCard playerRole="parent" opponentName="Mum" moralePercent={41} moodLabel="Frazzled" />
-            <PlayerCard playerRole="cyrus" opponentName="Grandma" moralePercent={18} moodLabel="Running on fumes" />
+            <PlayerCard playerRole="parent" opponentName="Mum" sanityPercent={82} moodLabel="Calm" />
+            <PlayerCard playerRole="parent" opponentName="Mum" sanityPercent={41} moodLabel="Frazzled" />
+            <PlayerCard playerRole="cyrus" opponentName="Grandma" sanityPercent={18} moodLabel="Running on fumes" />
           </div>
           <div className="ui-gallery-stack">
             <NapClock timeText="1:53" caption="until nap" dayProgressFraction={0.21} />
@@ -702,6 +716,8 @@ function GalleryComponents() {
             rewardIcon="coffee"
             rewardName="coffee"
             isRunningOut={false}
+            sanityGainText="+10"
+            sanityLossText={"\u221210"}
           />
           <TaskTicket
             icon="carrot"
@@ -712,6 +728,8 @@ function GalleryComponents() {
             rewardIcon="lock"
             rewardName="a cabinet lock"
             isRunningOut
+            sanityGainText="+10"
+            sanityLossText={"\u221210"}
           />
         </div>
       </GallerySection>

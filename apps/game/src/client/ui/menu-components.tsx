@@ -1,5 +1,5 @@
 import type { PlayerRole } from "@cyrus/shared/game-rules";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
 import "./menu-components.css";
 
@@ -408,6 +408,45 @@ export function ErrorToast({ text }: { readonly text: string }) {
     <div className="ui-error-toast" role="alert" data-testid="error-toast">
       <Icon name="alert" size={16} strokeWidth={2.4} />
       {text}
+    </div>
+  );
+}
+
+const confettiColours = [
+  "var(--ui-parent-sky)",
+  "var(--ui-cyrus-tangerine)",
+  "var(--ui-reward-gold)",
+  "var(--ui-good-mint)",
+  "var(--ui-danger-coral)",
+  "var(--ui-paper)",
+];
+const confettiPieceCount = 42;
+
+/**
+ * A burst of falling confetti for a win. Each piece gets its own spot, colour, size, delay and
+ * spin once (kept stable for the card's life), then CSS does the falling.
+ */
+export function ConfettiBurst() {
+  const [confettiPieces] = useState(() =>
+    Array.from({ length: confettiPieceCount }, (_unused, pieceNumber) => ({
+      pieceKey: `confetti-${pieceNumber}`,
+      style: {
+        left: `${Math.random() * 100}%`,
+        background: confettiColours[pieceNumber % confettiColours.length],
+        width: `${6 + Math.random() * 6}px`,
+        height: `${10 + Math.random() * 8}px`,
+        animationDelay: `${Math.random() * 0.6}s`,
+        animationDuration: `${2.2 + Math.random() * 1.6}s`,
+        "--ui-confetti-spin": `${(Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 540)}deg`,
+        "--ui-confetti-drift": `${(Math.random() * 2 - 1) * 60}px`,
+      } as CSSProperties,
+    })),
+  );
+  return (
+    <div className="ui-confetti" aria-hidden="true">
+      {confettiPieces.map((confettiPiece) => (
+        <span key={confettiPiece.pieceKey} className="ui-confetti-piece" style={confettiPiece.style} />
+      ))}
     </div>
   );
 }

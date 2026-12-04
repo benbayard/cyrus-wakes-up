@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { gameTuning } from "../game-rules/tuning.ts";
 import {
   apartmentOuterBounds,
-  clutterSpawnPoints,
   distanceFromPositionToFootprint,
   getBlockingFootprints,
+  getInteractiveObjectDefinition,
   interactiveObjectDefinitions,
   isPositionInsideFootprint,
+  looseItemDefinitions,
+  looseItemHomeDefinitions,
   roleStartingPositions,
 } from "./index.ts";
 
@@ -50,22 +52,31 @@ describe("apartment layout", () => {
     expect(isStandingRoom(roleStartingPositions.cyrus)).toBe(true);
   });
 
-  it.each(clutterSpawnPoints.map((spawnPoint) => [spawnPoint.spawnPointIdentifier, spawnPoint.position] as const))(
-    "clutter spot %s is on open floor",
-    (_spawnPointIdentifier, position) => {
-      expect(isStandingRoom(position)).toBe(true);
-    },
-  );
+  it.each(
+    looseItemDefinitions.flatMap((looseItemDefinition) =>
+      looseItemDefinition.startsOut.where === "onFloor"
+        ? [[looseItemDefinition.looseItemIdentifier, looseItemDefinition.startsOut.position] as const]
+        : [],
+    ),
+  )("loose item %s starts on open floor", (_spawnPointIdentifier, position) => {
+    expect(isStandingRoom(position)).toBe(true);
+  });
 
   it.each(
     interactiveObjectDefinitions.flatMap((objectDefinition) =>
-      objectDefinition.objectKind === "tippable" || objectDefinition.objectKind === "mouthable"
-        ? [[objectDefinition.objectIdentifier, objectDefinition.position] as const]
-        : [],
+      objectDefinition.objectKind === "tippable" ? [[objectDefinition.objectIdentifier, objectDefinition.position] as const] : [],
     ),
   )("%s can be reached from open floor", (_objectIdentifier, position) => {
     expect(canSomeoneStandWithinReachOf(position)).toBe(true);
   });
+
+  it.each(looseItemHomeDefinitions.map((homeDefinition) => [homeDefinition.homeIdentifier] as const))(
+    "loose item home %s is a real object you can walk up to",
+    (homeIdentifier) => {
+      const homeObject = getInteractiveObjectDefinition(homeIdentifier);
+      expect(homeObject && "footprint" in homeObject).toBe(true);
+    },
+  );
 
   it.each(
     interactiveObjectDefinitions.flatMap((objectDefinition) =>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CyrusAbility, GameState, PowerUpType, TaskType } from "../game-rules/game-state.ts";
+import type { CyrusAbility, GameState, LooseItemWhereabouts, PowerUpType, TaskType } from "../game-rules/game-state.ts";
 import type { InteractionAction } from "../game-rules/interactions.ts";
 
 /**
@@ -22,11 +22,15 @@ export const floorPositionSchema = z.object({
 export const interactiveObjectStateSchema = z.discriminatedUnion("objectKind", [
   z.object({ objectKind: z.literal("openable"), isOpen: z.boolean(), isLocked: z.boolean() }),
   z.object({ objectKind: z.literal("tippable"), tippableStatus: z.enum(["onSurface", "onFloor", "cleanedUp"]) }),
-  z.object({
-    objectKind: z.literal("mouthable"),
-    mouthableStatus: z.enum(["lyingAround", "inCyrusMouth", "putAwaySafely", "eaten"]),
-  }),
 ]);
+
+export const looseItemWhereaboutsSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("onFloor"), position: floorPositionSchema }),
+  z.object({ kind: z.literal("carriedByParent") }),
+  z.object({ kind: z.literal("inCyrusHands") }),
+  z.object({ kind: z.literal("putAway") }),
+  z.object({ kind: z.literal("eaten") }),
+]) satisfies z.ZodType<LooseItemWhereabouts>;
 
 export const powerUpTypeSchema = z.enum([
   "cabinetLock",
@@ -54,14 +58,14 @@ export const cyrusAbilitySchema = z.enum(["cry", "soilDiaper", "gremlinMode", "w
 export const gameStateSchema = z.object({
   phase: z.enum(["waitingForPlayers", "tidyUpRush", "cyrusAwake", "finished"]),
   millisecondsElapsedInCurrentPhase: z.number().nonnegative(),
-  parentMorale: z.number().min(0).max(100),
+  parentSanity: z.number().min(0).max(100),
   booBooCount: z.number().int().nonnegative(),
   winningRole: playerRoleSchema.nullable(),
   roundEndReason: z
     .enum([
       "cyrusFellAsleepSafely",
       "tooManyBooBoos",
-      "parentMoraleRanOut",
+      "parentSanityRanOut",
       "parentForfeitedByDisconnecting",
       "cyrusForfeitedByDisconnecting",
       "parentLeftTheGame",
@@ -69,20 +73,18 @@ export const gameStateSchema = z.object({
     ])
     .nullable(),
   randomSeed: z.number(),
-  clutterItems: z
-    .array(
-      z.object({
-        clutterItemIdentifier: z.string(),
-        position: floorPositionSchema,
-        isPutAway: z.boolean(),
-      }),
-    )
-    .readonly(),
+  looseItems: z.array(z.object({ looseItemIdentifier: z.string(), whereabouts: looseItemWhereaboutsSchema })).readonly(),
   playerPositions: z.object({ parent: floorPositionSchema, cyrus: floorPositionSchema }),
   objectStates: z.record(z.string(), interactiveObjectStateSchema),
   cyrusStatus: z.object({
-    mouthedObjectIdentifier: z.string().nullable(),
-    uhOhMillisecondsRemaining: z.number().nullable(),
+    itemInCyrusHands: z
+      .object({
+        looseItemIdentifier: z.string(),
+        stage: z.enum(["grabbing", "chewing"]),
+        millisecondsLeftInStage: z.number(),
+      })
+      .nullable(),
+    dumpOutCooldownMillisecondsRemaining: z.number().nonnegative(),
     climbingObjectIdentifier: z.string().nullable(),
     wobbleMeterFraction: z.number().min(0).max(1),
     isBeingCarried: z.boolean(),
@@ -119,6 +121,7 @@ export const gameStateSchema = z.object({
         millisecondsRequired: z.number().positive(),
       })
       .nullable(),
+    carriedLooseItemIdentifier: z.string().nullable(),
     powerUpSlots: z.array(powerUpSlotSchema.nullable()).readonly(),
   }),
   recentHappenings: z.array(z.object({ happeningNumber: z.number().int(), description: z.string() })).readonly(),
@@ -142,12 +145,15 @@ export const gameStateSchema = z.object({
 export const interactionActionSchema = z.enum([
   "openObject",
   "pullObjectDown",
-  "putObjectInMouth",
   "climbOnto",
+  "grabLooseItem",
+  "dumpOutLooseItemHome",
   "closeObject",
   "cleanUpObject",
-  "putClutterAway",
-  "fishObjectOutOfMouth",
+  "pickUpLooseItem",
+  "putLooseItemAway",
+  "dropCarriedLooseItem",
+  "takeLooseItemFromCyrus",
   "pickUpCyrus",
   "rescueCyrusOffFurniture",
   "putCyrusDown",

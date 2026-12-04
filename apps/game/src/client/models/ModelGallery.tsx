@@ -1,13 +1,15 @@
-import { clutterSpawnPoints, type InteractiveObjectDefinition, interactiveObjectDefinitions } from "@cyrus/shared/apartment";
+import { type InteractiveObjectDefinition, interactiveObjectDefinitions, looseItemDefinitions } from "@cyrus/shared/apartment";
 import { Canvas, createPortal, useFrame } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { Box3, Color, type Group, PerspectiveCamera, Scene, Sphere, Vector3 } from "three";
 import { ApartmentShellModel } from "./ApartmentShellModel.tsx";
 import { BirthdayDecorationsModel } from "./BirthdayDecorationsModel.tsx";
-import { DogBowlModel, getClutterModel } from "./ClutterModels.tsx";
+import { DogBowlModel } from "./ClutterModels.tsx";
 import { CyrusModel } from "./CyrusModel.tsx";
+import { createCharacterMotion } from "./character-motion.ts";
 import { InteractiveObjectLocalModel, MouthableWarningRing } from "./interactive-object-models.tsx";
 import { LivingRoomRugModel } from "./LivingRoomRugModel.tsx";
+import { getLooseItemScaleWhenHeld, LooseItemModel } from "./LooseItemModels.tsx";
 import { NightLightSideTableModel } from "./NightLightModel.tsx";
 import { ParentModel } from "./ParentModel.tsx";
 import { RoomDressingModel } from "./RoomDressingModel.tsx";
@@ -73,19 +75,6 @@ function describeInteractiveObjectEntry(objectDefinition: InteractiveObjectDefin
         ],
         renderModel: (stateIndex) => (stateIndex === 2 ? null : draw({ isKnockedOntoFloor: stateIndex === 1 })),
       };
-    case "mouthable":
-      return {
-        entryName,
-        groupName: "Interactive objects",
-        stateLabels: ["lying around", "eaten / hidden"],
-        renderModel: (stateIndex) =>
-          stateIndex === 1 ? null : (
-            <>
-              <MouthableWarningRing />
-              {draw({})}
-            </>
-          ),
-      };
     case "solidFurniture":
     case "station":
       return { entryName, groupName: "Interactive objects", stateLabels: singleStateLabel, renderModel: () => draw({}) };
@@ -93,17 +82,27 @@ function describeInteractiveObjectEntry(objectDefinition: InteractiveObjectDefin
 }
 
 /** Built from the shared lists, so new objects and clutter spawn points show up here automatically. */
+/** Fixed speeds so the gallery can show walking and crawling in place (at the in-game speeds). */
+const galleryStandingStill = createCharacterMotion(0);
+const galleryWalkingMotion = createCharacterMotion(2.4);
+const galleryCrawlingMotion = createCharacterMotion(1.3);
+const gallerySprintingMotion = createCharacterMotion(2.6);
+
 const galleryEntries: readonly GalleryEntry[] = [
   {
     entryName: "Parent",
     groupName: "Characters",
-    stateLabels: ["idle", "carrying Cyrus"],
+    stateLabels: ["idle", "walking", "carrying Cyrus", "walking with Cyrus", "frazzled walk"],
     renderModel: (stateIndex) => (
       <>
-        <ParentModel isCarryingCyrus={stateIndex === 1} />
-        {stateIndex === 1 && (
+        <ParentModel
+          isCarryingCyrus={stateIndex === 2 || stateIndex === 3}
+          isFrazzled={stateIndex === 4}
+          motion={stateIndex === 1 || stateIndex === 3 || stateIndex === 4 ? galleryWalkingMotion : galleryStandingStill}
+        />
+        {(stateIndex === 2 || stateIndex === 3) && (
           <group position={[0, 0.9, -0.3]}>
-            <CyrusModel />
+            <CyrusModel isBeingCarried />
           </group>
         )}
       </>
@@ -112,19 +111,33 @@ const galleryEntries: readonly GalleryEntry[] = [
   {
     entryName: "Cyrus",
     groupName: "Characters",
-    stateLabels: ["happy", "crying", "dirty diaper", "gremlin roar"],
+    stateLabels: ["happy", "crying", "dirty diaper", "gremlin roar", "crawling", "gremlin sprint", "carried"],
     renderModel: (stateIndex) => (
-      <CyrusModel mood={{ isCrying: stateIndex === 1, hasDirtyDiaper: stateIndex === 2, isRoaring: stateIndex === 3 }} />
+      <CyrusModel
+        mood={{ isCrying: stateIndex === 1, hasDirtyDiaper: stateIndex === 2, isRoaring: stateIndex === 3 }}
+        motion={stateIndex === 4 ? galleryCrawlingMotion : stateIndex === 5 ? gallerySprintingMotion : galleryStandingStill}
+        isBeingCarried={stateIndex === 6}
+      />
     ),
   },
   ...interactiveObjectDefinitions.map(describeInteractiveObjectEntry),
-  ...clutterSpawnPoints.map((clutterSpawnPoint): GalleryEntry => {
-    const ClutterModel = getClutterModel(clutterSpawnPoint.spawnPointIdentifier);
+  ...looseItemDefinitions.map((looseItemDefinition): GalleryEntry => {
+    const heldScale = getLooseItemScaleWhenHeld(looseItemDefinition.looseItemIdentifier);
     return {
-      entryName: `clutter: ${clutterSpawnPoint.spawnPointIdentifier}`,
-      groupName: "Clutter",
-      stateLabels: ["lying around", "put away (hidden)"],
-      renderModel: (stateIndex) => (stateIndex === 1 ? null : <ClutterModel />),
+      entryName: `${looseItemDefinition.displayName} → ${looseItemDefinition.homeIdentifier}`,
+      groupName: "Loose items",
+      stateLabels: ["on the floor", "held"],
+      renderModel: (stateIndex) =>
+        stateIndex === 1 ? (
+          <group scale={heldScale}>
+            <LooseItemModel looseItemIdentifier={looseItemDefinition.looseItemIdentifier} />
+          </group>
+        ) : (
+          <>
+            {looseItemDefinition.cyrusCanPutItInHisMouth && <MouthableWarningRing />}
+            <LooseItemModel looseItemIdentifier={looseItemDefinition.looseItemIdentifier} />
+          </>
+        ),
     };
   }),
   {

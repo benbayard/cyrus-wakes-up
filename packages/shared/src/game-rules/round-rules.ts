@@ -15,9 +15,10 @@ import {
   type RoundEndReason,
 } from "./game-state.ts";
 import { advanceHeldInteraction } from "./interactions.ts";
+import { advanceLooseItemTimers } from "./loose-item-rules.ts";
 import { advanceContainment } from "./power-ups.ts";
 import { advanceTaskTickets } from "./task-tickets.ts";
-import { gameTuning, parentMoraleSpeedBands } from "./tuning.ts";
+import { gameTuning, parentSanitySpeedBands } from "./tuning.ts";
 
 /**
  * Pure round rules. Every function takes a GameState and returns a new one; nothing here
@@ -47,7 +48,7 @@ export function startRound(gameState: GameState): GameState {
 /**
  * Moves the round forward by `elapsedMilliseconds` of real time, handling the
  * tidy-up → awake → nap-time transitions and every timer that runs while Cyrus is awake
- * (Uh-oh, wobble, carrying, cooldowns, mess). Time spent past a phase boundary carries
+ * (grab and Uh-oh, wobble, carrying, cooldowns, mess). Time spent past a phase boundary carries
  * into the next phase so large steps (as in tests) land in the right place.
  */
 export function advanceGameClock(gameState: GameState, elapsedMilliseconds: number): GameState {
@@ -77,8 +78,8 @@ export function advanceGameClock(gameState: GameState, elapsedMilliseconds: numb
     return stateAfterTimers;
   }
   if (millisecondsElapsedAfterStep >= gameTuning.awakeRoundDurationInRealMilliseconds) {
-    // Boo-boos and morale end the round the instant they hit their limits, so if we got
-    // here the parent has kept Cyrus safe enough and stayed above zero morale.
+    // Boo-boos and sanity end the round the instant they hit their limits, so if we got
+    // here the parent has kept Cyrus safe enough and stayed above zero sanity.
     return endRound(stateAfterTimers, "parent", "cyrusFellAsleepSafely");
   }
   return { ...stateAfterTimers, millisecondsElapsedInCurrentPhase: millisecondsElapsedAfterStep };
@@ -91,9 +92,9 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
   // Mess on the floor slowly wears the parent down.
   const messItemCount = countMessItemsOnTheFloor(updatedState);
   if (messItemCount > 0) {
-    updatedState = changeParentMorale(
+    updatedState = changeParentSanity(
       updatedState,
-      -messItemCount * gameTuning.parentMoraleDrainPerMessItemPerSecond * (elapsedMilliseconds / 1000),
+      -messItemCount * gameTuning.parentSanityDrainPerMessItemPerSecond * (elapsedMilliseconds / 1000),
     );
     if (updatedState.phase === "finished") {
       return updatedState;
@@ -117,29 +118,10 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
     updatedState = addRecentHappening(putCyrusDownWherever(updatedState), "The parent's arms gave out. Cyrus is down!");
   }
 
-  // The Uh-oh timer: something's in Cyrus's mouth and the parent hasn't fished it out.
-  const { cyrusStatus } = updatedState;
-  if (cyrusStatus.uhOhMillisecondsRemaining !== null && cyrusStatus.mouthedObjectIdentifier !== null) {
-    const uhOhMillisecondsRemaining = cyrusStatus.uhOhMillisecondsRemaining - elapsedMilliseconds;
-    if (uhOhMillisecondsRemaining > 0) {
-      updatedState = { ...updatedState, cyrusStatus: { ...cyrusStatus, uhOhMillisecondsRemaining } };
-    } else {
-      const swallowedObjectIdentifier = cyrusStatus.mouthedObjectIdentifier;
-      const swallowedObjectName = getInteractiveObjectDefinition(swallowedObjectIdentifier)?.displayName ?? "something";
-      updatedState = {
-        ...updatedState,
-        objectStates: {
-          ...updatedState.objectStates,
-          [swallowedObjectIdentifier]: { objectKind: "mouthable", mouthableStatus: "eaten" },
-        },
-        cyrusStatus: { ...cyrusStatus, mouthedObjectIdentifier: null, uhOhMillisecondsRemaining: null },
-      };
-      updatedState = addRecentHappening(updatedState, `Cyrus ate the ${swallowedObjectName}. Boo-boo!`);
-      updatedState = recordBooBoo(updatedState);
-      if (updatedState.phase === "finished") {
-        return updatedState;
-      }
-    }
+  // Cyrus grabbing or chewing something (the Uh-oh countdown), and his dump-out cooldown.
+  updatedState = advanceLooseItemTimers(updatedState, elapsedMilliseconds);
+  if (updatedState.phase === "finished") {
+    return updatedState;
   }
 
   // Cyrus's abilities: cooldowns, crying and diaper drains, gremlin roar and speed.
@@ -148,7 +130,7 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
     return updatedState;
   }
 
-  // Task tickets: new ones arrive, open ones count down (missing one costs morale).
+  // Task tickets: new ones arrive, open ones count down (missing one costs sanity).
   updatedState = advanceTaskTickets(updatedState, elapsedMilliseconds);
   if (updatedState.phase === "finished") {
     return updatedState;
@@ -221,18 +203,18 @@ export function putCyrusDownWherever(gameState: GameState): GameState {
   };
 }
 
-/** Cyrus got hurt. Costs morale and can end the round immediately. */
+/** Cyrus got hurt. Costs sanity and can end the round immediately. */
 export function recordBooBoo(gameState: GameState): GameState {
   if (gameState.phase !== "cyrusAwake") {
     return gameState;
   }
   const booBooCountAfterThisOne = gameState.booBooCount + 1;
-  const stateWithBooBoo = changeParentMorale(
+  const stateWithBooBoo = changeParentSanity(
     { ...gameState, booBooCount: booBooCountAfterThisOne },
-    -gameTuning.parentMoraleLostPerBooBoo,
+    -gameTuning.parentSanityLostPerBooBoo,
   );
   if (stateWithBooBoo.phase === "finished") {
-    // Morale running out from this same boo-boo already ended the round.
+    // Sanity running out from this same boo-boo already ended the round.
     return stateWithBooBoo;
   }
   if (booBooCountAfterThisOne >= gameTuning.booBooCountThatEndsTheRound) {
@@ -241,17 +223,17 @@ export function recordBooBoo(gameState: GameState): GameState {
   return stateWithBooBoo;
 }
 
-/** Raises or lowers parent morale, clamped to 0–100. Hitting 0 while Cyrus is awake ends the round. */
-export function changeParentMorale(gameState: GameState, moraleChange: number): GameState {
+/** Raises or lowers parent sanity, clamped to 0–100. Hitting 0 while Cyrus is awake ends the round. */
+export function changeParentSanity(gameState: GameState, sanityChange: number): GameState {
   if (!isRoundInProgress(gameState)) {
     return gameState;
   }
-  const clampedMorale = Math.min(gameTuning.maximumParentMorale, Math.max(0, gameState.parentMorale + moraleChange));
-  const stateWithNewMorale: GameState = { ...gameState, parentMorale: clampedMorale };
-  if (clampedMorale <= 0 && gameState.phase === "cyrusAwake") {
-    return endRound(stateWithNewMorale, "cyrus", "parentMoraleRanOut");
+  const clampedSanity = Math.min(gameTuning.maximumParentSanity, Math.max(0, gameState.parentSanity + sanityChange));
+  const stateWithNewSanity: GameState = { ...gameState, parentSanity: clampedSanity };
+  if (clampedSanity <= 0 && gameState.phase === "cyrusAwake") {
+    return endRound(stateWithNewSanity, "cyrus", "parentSanityRanOut");
   }
-  return stateWithNewMorale;
+  return stateWithNewSanity;
 }
 
 /** A player stayed disconnected past the grace period; the other player wins. */
@@ -270,24 +252,11 @@ export function forfeitRound(
   return endRound(gameState, getOpposingRole(forfeitingRole), roundEndReasons[howTheyLeft][forfeitingRole]);
 }
 
-/** The parent puts one piece of starting clutter away (tidy-up rush or later). */
-export function putClutterItemAway(gameState: GameState, clutterItemIdentifier: string): GameState {
-  if (!isRoundInProgress(gameState)) {
-    return gameState;
-  }
-  return {
-    ...gameState,
-    clutterItems: gameState.clutterItems.map((clutterItem) =>
-      clutterItem.clutterItemIdentifier === clutterItemIdentifier ? { ...clutterItem, isPutAway: true } : clutterItem,
-    ),
-  };
-}
-
-export function getParentMoraleSpeedBand(parentMorale: number): (typeof parentMoraleSpeedBands)[number] {
+export function getParentSanitySpeedBand(parentSanity: number): (typeof parentSanitySpeedBands)[number] {
   return (
-    parentMoraleSpeedBands.find((speedBand) => parentMorale >= speedBand.minimumMorale) ??
-    // Morale is clamped at 0, so the last band always matches; this is only for the type checker.
-    parentMoraleSpeedBands[parentMoraleSpeedBands.length - 1]!
+    parentSanitySpeedBands.find((speedBand) => parentSanity >= speedBand.minimumSanity) ??
+    // Sanity is clamped at 0, so the last band always matches; this is only for the type checker.
+    parentSanitySpeedBands[parentSanitySpeedBands.length - 1]!
   );
 }
 
@@ -295,10 +264,15 @@ export function getMaximumMovementSpeedInMetresPerSecond(role: PlayerRole, gameS
   if (role === "cyrus") {
     return gameTuning.cyrusBaseCrawlingSpeedInMetresPerSecond * getCyrusSpeedMultiplierFromAbilities(gameState.cyrusStatus);
   }
-  const carryingSlowdown = gameState.cyrusStatus.isBeingCarried ? gameTuning.parentCarryingSpeedMultiplier : 1;
+  // Carrying Cyrus slows you down most; carrying a loose item home slows you down a little.
+  const carryingSlowdown = gameState.cyrusStatus.isBeingCarried
+    ? gameTuning.parentCarryingSpeedMultiplier
+    : gameState.parentStatus.carriedLooseItemIdentifier !== null
+      ? gameTuning.parentCarryingItemSpeedMultiplier
+      : 1;
   return (
     gameTuning.parentBaseWalkingSpeedInMetresPerSecond *
-    getParentMoraleSpeedBand(gameState.parentMorale).speedMultiplier *
+    getParentSanitySpeedBand(gameState.parentSanity).speedMultiplier *
     carryingSlowdown
   );
 }

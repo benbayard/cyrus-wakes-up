@@ -1,41 +1,24 @@
-import type { ClutterItem } from "@cyrus/shared/game-rules";
 import { useFrame } from "@react-three/fiber";
 import { memo } from "react";
-import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
-import { getClutterModel } from "../models/ClutterModels.tsx";
 import { RoomDressingModel } from "../models/RoomDressingModel.tsx";
 
 /**
  * The apartment around the furniture: floors, walls (with the low "dollhouse cutaway"
- * south wall the follow camera looks over), windows, party decorations and the clutter
- * still waiting to be tidied up. Kept under its milestone-2 name so GameScene doesn't
- * change; the models themselves live in ../models.
+ * south wall the follow camera looks over), windows and party decorations. Kept under
+ * its milestone-2 name so GameScene doesn't change; the models themselves live in
+ * ../models, and the loose items on the floor are drawn by LooseItems.tsx.
  */
-export function ApartmentGreybox({ clutterItems }: { readonly clutterItems: readonly ClutterItem[] }) {
+export function ApartmentGreybox() {
   return (
     <group>
       <StaticRoomDressing />
-      {clutterItems
-        .filter((clutterItem) => !clutterItem.isPutAway)
-        .map((clutterItem) => {
-          const ClutterModel = getClutterModel(clutterItem.clutterItemIdentifier);
-          return (
-            <group key={clutterItem.clutterItemIdentifier} position={[clutterItem.position.x, 0, clutterItem.position.z]}>
-              <BakedStaticModel bakeKey={clutterItem.clutterItemIdentifier}>
-                <ClutterModel />
-              </BakedStaticModel>
-            </group>
-          );
-        })}
       {import.meta.env.DEV && <DevelopmentRenderStatsReporter />}
     </group>
   );
 }
 
 /**
- * Game-state updates arrive many times a second with a fresh clutter list, which
- * re-renders this component; memo keeps that from re-rendering the hundreds of static
- * dressing meshes along with it.
+ * memo keeps parent re-renders from re-rendering the hundreds of static dressing meshes.
  */
 const StaticRoomDressing = memo(RoomDressingModel);
 

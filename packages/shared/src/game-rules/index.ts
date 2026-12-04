@@ -2,6 +2,7 @@ export * from "./clock-display.ts";
 export * from "./cyrus-abilities.ts";
 export * from "./game-state.ts";
 export * from "./interactions.ts";
+export * from "./loose-item-rules.ts";
 export * from "./movement-validation.ts";
 export * from "./power-ups.ts";
 export * from "./round-rules.ts";
