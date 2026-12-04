@@ -35,10 +35,49 @@ body,
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 10px;
-  padding: 24px;
+  padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 16px max(24px, env(safe-area-inset-left));
   text-align: center;
+}
+
+/* "margin: auto" centres when there's room but still scrolls from the top when there isn't. */
+.lobby-screen > :first-child {
+  margin-top: auto;
+}
+
+.lobby-screen > :last-child {
+  margin-bottom: auto;
+}
+
+/* Home screen: stacked when the phone is upright, side by side when it's sideways. */
+.lobby-columns {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.lobby-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .lobby-columns {
+    flex-direction: row;
+    align-items: center;
+    gap: 40px;
+  }
+
+  .game-title {
+    font-size: 2rem;
+  }
+
+  .lobby-screen .rotate-hint {
+    display: none;
+  }
 }
 
 .game-title {
@@ -138,6 +177,27 @@ body,
   opacity: 0.6;
 }
 
+/* In game, a gentle nudge on phones held upright (the game is laid out for landscape). */
+.rotate-to-landscape-hint {
+  display: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate-to-landscape-hint {
+    display: block;
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    transform: translateX(-50%);
+    background: rgb(0 0 0 / 0.55);
+    padding: 6px 12px;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    animation: happening-toast 6s ease-out forwards;
+  }
+}
+
 .in-game-screen {
   position: relative;
   height: 100%;
@@ -195,7 +255,7 @@ body,
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   gap: 12px;
 }
 
@@ -205,13 +265,25 @@ body,
   opacity: 0.85;
 }
 
+.hud-morale {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hud-morale-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 150px;
+}
+
 .hud-morale-track {
-  width: 140px;
-  height: 10px;
+  width: 150px;
+  height: 9px;
   border-radius: 5px;
   background: rgb(255 255 255 / 0.25);
   overflow: hidden;
-  margin: 3px 0;
 }
 
 .hud-morale-fill {
@@ -221,10 +293,8 @@ body,
 }
 
 .hud-role-badge {
-  font-size: 0.85rem;
-  background: rgb(0 0 0 / 0.35);
-  padding: 4px 10px;
-  border-radius: 10px;
+  font-size: 0.7rem;
+  opacity: 0.75;
 }
 
 .hud-bandaids {
@@ -244,6 +314,17 @@ body,
   text-align: center;
   text-shadow: 0 2px 8px rgb(0 0 0 / 0.8);
   font-family: Georgia, "Times New Roman", serif;
+  animation: clock-banner-in 0.6s ease-out;
+}
+
+@keyframes clock-banner-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.2em;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .hud-clock-banner-headline {
@@ -256,14 +337,13 @@ body,
 }
 
 .hud-clock {
-  position: absolute;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
   background: rgb(0 0 0 / 0.45);
-  padding: 6px 14px;
+  padding: 5px 14px;
   border-radius: 14px;
+  font-size: 0.95rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .hud-centre-card {
@@ -291,41 +371,57 @@ body,
 
 .hud-latency {
   position: absolute;
-  right: 10px;
-  bottom: 6px;
+  left: 50%;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   font-size: 0.7rem;
-  opacity: 0.5;
+  background: rgb(0 0 0 / 0.5);
+  padding: 2px 8px;
+  border-radius: 8px;
 }
 
+/* Urgent alerts: a compact column under the morale bar, clear of the middle of the screen. */
 .hud-alerts {
   position: absolute;
-  top: 124px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(max(8px, env(safe-area-inset-top)) + 62px);
+  left: max(12px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  align-items: center;
+  gap: 5px;
+  align-items: flex-start;
+  max-width: min(260px, 32vw);
 }
 
 .hud-alert {
   background: rgb(0 0 0 / 0.6);
-  padding: 6px 14px;
-  border-radius: 12px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 0.8rem;
   font-weight: 700;
-  text-align: center;
+  line-height: 1.25;
 }
 
 .hud-alert-urgent {
   background: var(--boo-boo-red);
   color: white;
+  animation: alert-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes alert-pulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.04);
+  }
 }
 
 .hud-meter-track {
-  width: 160px;
-  height: 8px;
-  margin-top: 4px;
-  border-radius: 4px;
+  width: 100%;
+  min-width: 120px;
+  height: 6px;
+  margin-top: 3px;
+  border-radius: 3px;
   background: rgb(255 255 255 / 0.25);
   overflow: hidden;
 }
@@ -339,28 +435,44 @@ body,
   background: linear-gradient(90deg, #f5c542, var(--boo-boo-red));
 }
 
+/* "What just happened": one toast at a time, low in the middle, fading out by itself. */
 .hud-happenings {
   position: absolute;
-  left: max(14px, env(safe-area-inset-left));
-  top: 96px;
+  left: 50%;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 26px);
+  transform: translateX(-50%);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.8rem;
-  max-width: 34vw;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  max-width: 40vw;
+  text-align: center;
 }
 
-.hud-happenings li {
-  background: rgb(0 0 0 / 0.35);
-  padding: 3px 8px;
-  border-radius: 8px;
-}
-
-.hud-happenings li:last-child {
+.hud-happening-toast {
   background: rgb(0 0 0 / 0.6);
+  padding: 4px 12px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  animation: happening-toast 3.5s ease-out forwards;
+}
+
+.hud-happening-older {
+  display: none;
+}
+
+@keyframes happening-toast {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  8%,
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .hud-result-buttons {
@@ -374,18 +486,17 @@ body,
 /* Boo-boo crosses with the sound toggle tucked underneath. */
 .hud-top-right {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
 }
 
 .mute-toggle-button {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: none;
   background: rgb(0 0 0 / 0.35);
-  font-size: 1.2rem;
+  font-size: 1rem;
   line-height: 1;
   cursor: pointer;
 }

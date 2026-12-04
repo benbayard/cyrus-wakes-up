@@ -1,0 +1,73 @@
+import { type Browser, devices, expect, test } from "@playwright/test";
+import type {} from "../apps/game/src/client/test-driver.ts";
+
+/**
+ * Not a pass/fail test: saves screenshots of the HUD on two landscape phones at a few moments
+ * of a round, for checking the layout by eye. Skipped unless HUD_SCREENSHOT_FOLDER is set:
+ *   HUD_SCREENSHOT_FOLDER=/tmp/hud pnpm e2e -g "HUD screenshots"
+ */
+const screenshotFolder = process.env.HUD_SCREENSHOT_FOLDER;
+
+async function openLandscapePhone(
+  browser: Browser,
+  deviceName: "iPhone 15 landscape" | "Pixel 7 landscape",
+  nickname: string,
+  roleLabel: string,
+) {
+  const { defaultBrowserType: _ignoredBrowserType, ...deviceSettings } = devices[deviceName];
+  const phoneContext = await browser.newContext({ ...deviceSettings });
+  const phonePage = await phoneContext.newPage();
+  await phonePage.goto("/");
+  await phonePage.getByLabel("Your name").fill(nickname);
+  await phonePage.getByRole("button", { name: roleLabel, exact: true }).click();
+  await phonePage.waitForFunction(() => window.__cyrusTestDriver !== undefined);
+  return { phoneContext, phonePage };
+}
+
+test("HUD screenshots on landscape phones", async ({ browser }) => {
+  test.skip(!screenshotFolder, "Set HUD_SCREENSHOT_FOLDER to save HUD screenshots.");
+  test.setTimeout(150_000);
+  const parent = await openLandscapePhone(browser, "iPhone 15 landscape", "Mum", "Parent");
+  const cyrus = await openLandscapePhone(browser, "Pixel 7 landscape", "Cyrus", "Cyrus");
+  await parent.phonePage.screenshot({ path: `${screenshotFolder}/0-lobby.png` });
+  await parent.phonePage.getByTestId("play-button").click();
+  await expect(parent.phonePage.getByTestId("waiting-for-match")).toBeVisible();
+  await parent.phonePage.screenshot({ path: `${screenshotFolder}/0-waiting.png` });
+  await cyrus.phonePage.getByTestId("play-button").click();
+
+  await expect(cyrus.phonePage.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "tidyUpRush", {
+    timeout: 20_000,
+  });
+  await parent.phonePage.waitForTimeout(1_500);
+  await parent.phonePage.screenshot({ path: `${screenshotFolder}/1-parent-tidy-up.png` });
+  await cyrus.phonePage.screenshot({ path: `${screenshotFolder}/1-cyrus-tidy-up.png` });
+
+  await expect(cyrus.phonePage.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "cyrusAwake", {
+    timeout: 45_000,
+  });
+  await parent.phonePage.waitForTimeout(1_500);
+  await parent.phonePage.screenshot({ path: `${screenshotFolder}/2-parent-awake.png` });
+  await cyrus.phonePage.screenshot({ path: `${screenshotFolder}/2-cyrus-awake.png` });
+  // The bare 3D scene, no HUD, as a backdrop for design mockups.
+  for (const { phonePage, roleName } of [
+    { phonePage: parent.phonePage, roleName: "parent" },
+    { phonePage: cyrus.phonePage, roleName: "cyrus" },
+  ]) {
+    const hideHudStyle = await phonePage.addStyleTag({
+      content: ".hud-layer, .joystick-touch-area, .action-bar { visibility: hidden !important; }",
+    });
+    await phonePage.screenshot({ path: `${screenshotFolder}/scene-${roleName}.png` });
+    await hideHudStyle.evaluate((styleElement) => (styleElement as HTMLStyleElement).remove());
+  }
+
+  // A busy moment: Cyrus cries and soils his diaper, tickets have arrived.
+  await cyrus.phonePage.keyboard.press("Space");
+  await cyrus.phonePage.keyboard.press("Digit1");
+  await expect(parent.phonePage.getByTestId("task-ticket").first()).toBeVisible({ timeout: 25_000 });
+  await parent.phonePage.waitForTimeout(1_000);
+  await parent.phonePage.screenshot({ path: `${screenshotFolder}/3-parent-busy.png` });
+  await cyrus.phonePage.screenshot({ path: `${screenshotFolder}/3-cyrus-busy.png` });
+
+  await parent.phoneContext.close();
+  await cyrus.phoneContext.close();
+});

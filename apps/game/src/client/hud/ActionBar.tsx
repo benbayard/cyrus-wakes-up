@@ -43,6 +43,10 @@ const keyboardKeysByButtonPosition = [
   { keyCode: "Digit3", keyLabel: "3" },
 ] as const;
 const contextButtonKeyboardKey = { keyCode: "KeyE", keyLabel: "E" } as const;
+/** How often a held-down context button checks whether its hold needs restarting (≥ 2 snapshots). */
+const resumeHoldCheckIntervalInMilliseconds = 250;
+/** After sending a hold start, wait this long for the server to confirm before trying again. */
+const resumeHoldGraceInMilliseconds = 1_200;
 
 /** The parent's power-up slots are fixed places on screen (keys 1, 2, 3), so each has a stable name. */
 const powerUpSlotNames = Array.from(
@@ -157,16 +161,45 @@ export function ActionBar({ myRole }: { readonly myRole: PlayerRole }) {
 function ContextButton({ myRole }: { readonly myRole: PlayerRole }) {
   const bestInteraction = usePolledValue(() => getBestInteractionForSlot(myRole, "contextButton"), describeInteraction);
   const isHoldingRef = useRef(false);
+  /** True while the finger (or E) is down, whether or not a hold actually started. */
+  const isButtonDownRef = useRef(false);
+  const lastHoldStartSentAtRef = useRef(0);
 
   const startPress = () => {
+    isButtonDownRef.current = true;
+    lastHoldStartSentAtRef.current = performance.now();
     isHoldingRef.current = pressInteraction(getBestInteractionForSlot(myRole, "contextButton"));
   };
   const endPress = () => {
+    isButtonDownRef.current = false;
     if (isHoldingRef.current) {
       sendStopHoldingInteraction();
       isHoldingRef.current = false;
     }
   };
+
+  // Keep holding through hiccups: if the button is still down but the server isn't counting a
+  // hold (you pressed before you were in reach, drifted out and back, or Cyrus's cry broke it
+  // off), start the hold again as soon as a hold action is in reach. Taps are never repeated.
+  useEffect(() => {
+    const resumeTimer = setInterval(() => {
+      if (!isButtonDownRef.current || myRole !== "parent") {
+        return;
+      }
+      const serverIsCountingAHold = useGameClientStore.getState().latestGameState?.parentStatus.heldInteraction != null;
+      const interactionInReach = getBestInteractionForSlot(myRole, "contextButton");
+      // Give the server time to answer the last start (a round trip plus a snapshot) before
+      // sending another, or a slow connection would keep restarting the hold from zero.
+      const hasRecentlySentAStart = performance.now() - lastHoldStartSentAtRef.current < resumeHoldGraceInMilliseconds;
+      const isHoldAction =
+        interactionInReach?.holdDurationInMilliseconds != null && interactionInReach.holdDurationInMilliseconds > 0;
+      if (!serverIsCountingAHold && !hasRecentlySentAStart && isHoldAction) {
+        lastHoldStartSentAtRef.current = performance.now();
+        isHoldingRef.current = pressInteraction(interactionInReach);
+      }
+    }, resumeHoldCheckIntervalInMilliseconds);
+    return () => clearInterval(resumeTimer);
+  }, [myRole]);
 
   // Keyboard: E presses (and, for hold actions, holds) the context button. Auto-repeat is ignored.
   useEffect(() => {
@@ -226,6 +259,8 @@ function AbilityButton(props: {
   readonly cooldownFractionRemaining: number;
   readonly quantityBadge?: number | undefined;
   readonly isEmergency?: boolean;
+  /** An empty power-up slot: drawn as a faint dashed outline so it doesn't compete for attention. */
+  readonly isEmptySlot?: boolean;
   readonly testIdentifier: string;
   readonly onPress: () => void;
 }) {
@@ -236,7 +271,7 @@ function AbilityButton(props: {
       data-testid={props.testIdentifier}
       className={`ability-button ability-button-position-${props.positionIndex}${props.isUsableNow ? "" : " action-button-unavailable"}${
         props.isEmergency ? " context-button-emergency" : ""
-      }`}
+      }${props.isEmptySlot ? " ability-button-empty" : ""}`}
       onPointerDown={(pointerEvent) => {
         pointerEvent.preventDefault();
         if (props.isUsableNow) {
@@ -347,6 +382,7 @@ function ParentAbilityButtons() {
         // Usable: the item's name. Not usable: why not ("Find a cabinet", "Pick Cyrus up first").
         label={display && slotStatus?.isUsableNow ? display.shortName : (slotStatus?.hint ?? "Empty")}
         isUsableNow={slotStatus?.isUsableNow ?? false}
+        isEmptySlot={!slotStatus?.powerUpType}
         cooldownFractionRemaining={0}
         quantityBadge={slotStatus?.powerUpType ? slotStatus.quantity : undefined}
         testIdentifier={powerUpSlotName}

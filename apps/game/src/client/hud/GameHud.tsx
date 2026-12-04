@@ -19,6 +19,9 @@ const bandaidSlotNames = Array.from(
   (_unused, slotIndex) => `bandaid-${slotIndex}`,
 );
 
+/** Round trips slower than this get a small "slow connection" note in the corner. */
+const slowConnectionThresholdInMilliseconds = 250;
+
 /**
  * Everything drawn over the 3D scene: the Majora's Mask-style banners, clock, morale,
  * boo-boo bandaids, connection status and the result card.
@@ -41,17 +44,28 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
 
   return (
     <div className="hud-layer" data-testid="game-hud" data-game-phase={latestGameState.phase}>
+      {/*
+        One slim row across the top (landscape phones are short, so the middle stays clear for the
+        game): morale and who you are on the left, the clock in the middle, boo-boos and sound on the right.
+      */}
       <div className="hud-top-bar">
         <div className="hud-morale" title={moraleSpeedBand.moodLabel}>
-          <span className="hud-label">Parent morale</span>
+          <div className="hud-morale-row">
+            <span className="hud-label">Parent morale</span>
+            <span className="hud-small">{moraleSpeedBand.moodLabel}</span>
+          </div>
           <div className="hud-morale-track">
             <div className="hud-morale-fill" style={{ width: `${latestGameState.parentMorale}%` }} />
           </div>
-          <span className="hud-small">{moraleSpeedBand.moodLabel}</span>
+          <div className="hud-role-badge">
+            You are <strong>{myRole === "parent" ? "the Parent" : "Cyrus"}</strong> · vs {opponentNickname}
+          </div>
         </div>
-        <div className="hud-role-badge">
-          You are <strong>{myRole === "parent" ? "the Parent" : "Cyrus"}</strong> · vs {opponentNickname}
-        </div>
+        {latestGameState.phase === "cyrusAwake" && (
+          <div className="hud-clock" data-testid="hud-clock">
+            ⏰ {formatRemainingInGameTime(latestGameState)} until nap
+          </div>
+        )}
         <div className="hud-top-right">
           <div className="hud-bandaids" role="img" aria-label={`${latestGameState.booBooCount} boo-boos`}>
             {bandaidSlotNames.map((bandaidSlotName, bandaidIndex) => (
@@ -71,12 +85,6 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
         <div className="hud-clock-banner" data-testid="clock-banner">
           {clockBanner.headline && <div className="hud-clock-banner-headline">{clockBanner.headline}</div>}
           <div className="hud-clock-banner-subtitle">{clockBanner.subtitle}</div>
-        </div>
-      )}
-
-      {latestGameState.phase === "cyrusAwake" && (
-        <div className="hud-clock" data-testid="hud-clock">
-          {formatRemainingInGameTime(latestGameState)} until nap
         </div>
       )}
 
@@ -112,7 +120,13 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
       <RecentHappeningsFeed />
       {latestGameState.phase !== "finished" && latestGameState.phase !== "waitingForPlayers" && <ActionBar myRole={myRole} />}
 
-      <div className="hud-latency">{roundTripLatencyInMilliseconds === null ? "" : `${roundTripLatencyInMilliseconds} ms`}</div>
+      {/* Only worth showing when it's bad enough to explain laggy movement. */}
+      {roundTripLatencyInMilliseconds !== null && roundTripLatencyInMilliseconds >= slowConnectionThresholdInMilliseconds && (
+        <div className="hud-latency" data-testid="slow-connection">
+          📶 Slow connection ({roundTripLatencyInMilliseconds} ms)
+        </div>
+      )}
+      <div className="rotate-to-landscape-hint">↻ Turn your phone sideways for a better view</div>
     </div>
   );
 }
@@ -154,7 +168,7 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
     <div className="hud-alerts">
       {mouthedObjectName && cyrusStatus.uhOhMillisecondsRemaining !== null && (
         <div className="hud-alert hud-alert-urgent" data-testid="uh-oh-alert">
-          {myRole === "parent" ? `UH-OH! Cyrus has the ${mouthedObjectName}!` : `Mmm, ${mouthedObjectName}…`}{" "}
+          {myRole === "parent" ? `😱 Cyrus has the ${mouthedObjectName}!` : `😋 Mmm, ${mouthedObjectName}…`}{" "}
           {(cyrusStatus.uhOhMillisecondsRemaining / 1000).toFixed(1)}s
         </div>
       )}
@@ -166,12 +180,12 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
       )}
       {cyrusStatus.isCrying && (
         <div className="hud-alert hud-alert-urgent" data-testid="crying-alert">
-          {myRole === "parent" ? "Cyrus is crying! Go soothe him." : "WAAAH!"}
+          {myRole === "parent" ? "😭 Crying! Go soothe him" : "😭 WAAAH!"}
         </div>
       )}
       {cyrusStatus.hasDirtyDiaper && (
         <div className="hud-alert" data-testid="diaper-alert">
-          {myRole === "parent" ? "Stinky diaper! Carry him to the changing table." : "Heh heh…"}
+          {myRole === "parent" ? "💩 Diaper! Carry him to the changing table" : "💩 Heh heh…"}
           {!cyrusStatus.hasDirtyDiaperAlreadyCausedBooBoo && (
             <div className="hud-meter-track">
               <div
@@ -186,12 +200,12 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
       )}
       {(cyrusStatus.gremlinRoarMillisecondsRemaining > 0 || cyrusStatus.gremlinSpeedBurstMillisecondsRemaining > 0) && (
         <div className="hud-alert hud-alert-urgent" data-testid="gremlin-alert">
-          {cyrusStatus.gremlinRoarMillisecondsRemaining > 0 ? "ROOOAAAR!" : "Gremlin mode: double speed!"}
+          {cyrusStatus.gremlinRoarMillisecondsRemaining > 0 ? "🦖 ROOOAAAR!" : "🦖 Gremlin mode: double speed!"}
         </div>
       )}
       {cyrusStatus.climbingObjectIdentifier && (
         <div className="hud-alert" data-testid="wobble-alert">
-          {myRole === "parent" ? "Cyrus is climbing!" : "Wobble…"}
+          {myRole === "parent" ? "🧗 Cyrus is climbing!" : "🧗 Wobble…"}
           <div className="hud-meter-track">
             <div
               className="hud-meter-fill hud-meter-fill-wobble"
@@ -202,7 +216,7 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
       )}
       {cyrusStatus.isBeingCarried && carryMillisecondsRemaining != null && (
         <div className="hud-alert">
-          {myRole === "parent" ? "Arms getting tired…" : "Up, up, up!"}
+          {myRole === "parent" ? "💪 Arms getting tired…" : "🙌 Up, up, up!"}
           <div className="hud-meter-track">
             <div
               className="hud-meter-fill"
@@ -215,16 +229,26 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
   );
 }
 
-/** A short "what just happened" feed, so both players hear about the vase. */
+/**
+ * "What just happened", so both players hear about the vase: the newest happening pops up as a
+ * small toast near the bottom and fades away (CSS animation, restarted by the key), keeping the
+ * screen clear. Older ones stay in the DOM, hidden, so tests and screen readers can still read them.
+ */
 function RecentHappeningsFeed() {
   const recentHappenings = useGameClientStore((state) => state.latestGameState?.recentHappenings);
   if (!recentHappenings || recentHappenings.length === 0) {
     return null;
   }
+  const newestHappening = recentHappenings.at(-1);
   return (
-    <ul className="hud-happenings" data-testid="happenings-feed">
+    <ul className="hud-happenings" data-testid="happenings-feed" aria-live="polite">
       {recentHappenings.map((recentHappening) => (
-        <li key={recentHappening.happeningNumber}>{recentHappening.description}</li>
+        <li
+          key={recentHappening.happeningNumber}
+          className={recentHappening === newestHappening ? "hud-happening-toast" : "hud-happening-older"}
+        >
+          {recentHappening.description}
+        </li>
       ))}
     </ul>
   );

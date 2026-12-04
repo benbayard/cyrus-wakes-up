@@ -1,0 +1,53 @@
+/*
+ * Cyrus Wakes Up — UI design tokens.
+ *
+ * The one place colours, type, spacing, radii and shadows are defined. Every component in
+ * src/client/ui reads these variables, so retuning the look (or adding a theme) happens here.
+ * Values match the "UI system" board of the design canvas.
+ */
+@import "@fontsource-variable/fredoka";
+@import "@fontsource-variable/inter";
+
+:root {
+  /* Colour: solid ink panels over the 3D room; two role colours; gold for time and rewards;
+   * coral only for danger, so red always means "look now". */
+  --ui-ink: #15122a;
+  --ui-ink-panel: rgb(21 18 42 / 0.88);
+  --ui-ink-raised: #2a2450;
+  --ui-hairline: rgb(255 255 255 / 0.12);
+  --ui-text: #ffffff;
+  --ui-text-secondary: rgb(255 255 255 / 0.74);
+  --ui-text-faint: rgb(255 255 255 / 0.5);
+  --ui-parent-sky: #5aa9f2;
+  --ui-cyrus-tangerine: #ff9b3f;
+  --ui-danger-coral: #ff5d62;
+  --ui-good-mint: #3dd6a0;
+  --ui-reward-gold: #ffcb4d;
+  --ui-paper: #fff8ec;
+  --ui-paper-ink: #2a2240;
+  --ui-paper-muted: #6b6280;
+
+  /* Type: Fredoka is the game's voice (titles, labels, numbers); Inter is the small print. */
+  --ui-font-display: "Fredoka Variable", "Avenir Next Rounded", ui-rounded, system-ui, sans-serif;
+  --ui-font-text: "Inter Variable", system-ui, sans-serif;
+  --ui-font-mono: ui-monospace, "SF Mono", monospace;
+
+  /* Shape and depth. */
+  --ui-radius-panel: 16px;
+  --ui-radius-chip: 12px;
+  --ui-radius-pill: 999px;
+  --ui-shadow-panel: 0 8px 24px rgb(10 8 25 / 0.35);
+  --ui-shadow-card: 0 20px 48px rgb(8 6 20 / 0.5);
+  --ui-shadow-press: 0 4px 0 rgb(0 0 0 / 0.25);
+
+  /* Layout: everything sits on a 16px margin inside the phone's safe area (the notch, the
+   * home indicator), on an 8px grid. */
+  --ui-margin: 16px;
+  --ui-safe-top: max(var(--ui-margin), env(safe-area-inset-top));
+  --ui-safe-right: max(var(--ui-margin), env(safe-area-inset-right));
+  --ui-safe-bottom: max(var(--ui-margin), env(safe-area-inset-bottom));
+  --ui-safe-left: max(var(--ui-margin), env(safe-area-inset-left));
+
+  /* Motion. */
+  --ui-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

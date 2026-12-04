@@ -31,93 +31,105 @@ export function HomeScreen() {
 
   return (
     <div className="lobby-screen">
-      <h1 className="game-title">Cyrus Wakes Up</h1>
-      <p className="game-tagline">One parent. One baby. Two hours until nap time.</p>
+      <div className="lobby-columns">
+        {/* Left (or top): name, role and the big Play button. */}
+        <div className="lobby-column">
+          <h1 className="game-title">Cyrus Wakes Up</h1>
+          <p className="game-tagline">One parent. One baby. Two hours until nap time.</p>
 
-      <label className="field-label" htmlFor="nickname-input">
-        Your name
-      </label>
-      <input
-        id="nickname-input"
-        className="text-field"
-        value={nickname}
-        maxLength={20}
-        placeholder="e.g. Grandma"
-        onChange={(changeEvent) => setNickname(changeEvent.target.value)}
-      />
-
-      <div className="field-label">I want to play as</div>
-      <div className="role-choice-row">
-        {roleChoices.map((roleChoice) => (
-          <button
-            key={roleChoice.value}
-            type="button"
-            className={roleChoice.value === rolePreference ? "role-choice role-choice-selected" : "role-choice"}
-            onClick={() => setRolePreference(roleChoice.value)}
-          >
-            {roleChoice.label}
-          </button>
-        ))}
-      </div>
-
-      <button
-        type="button"
-        className="big-button"
-        data-testid="play-button"
-        onClick={() => {
-          const validNickname = getValidNicknameOrShowError();
-          if (validNickname) {
-            sendLobbyMessage({ type: "joinMatchmakingQueue", nickname: validNickname, rolePreference });
-          }
-        }}
-      >
-        Play
-      </button>
-
-      <div className="party-code-section">
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => {
-            const validNickname = getValidNicknameOrShowError();
-            if (validNickname) {
-              sendLobbyMessage({ type: "createPrivateGame", nickname: validNickname, rolePreference });
-            }
-          }}
-        >
-          Create party code
-        </button>
-        <div className="party-code-join-row">
+          <label className="field-label" htmlFor="nickname-input">
+            Your name
+          </label>
           <input
-            className="text-field party-code-field"
-            value={typedPartyCode}
-            maxLength={4}
-            placeholder="CODE"
-            autoCapitalize="characters"
-            onChange={(changeEvent) => setTypedPartyCode(changeEvent.target.value.toUpperCase())}
+            id="nickname-input"
+            className="text-field"
+            value={nickname}
+            maxLength={20}
+            placeholder="e.g. Grandma"
+            onChange={(changeEvent) => setNickname(changeEvent.target.value)}
           />
+
+          <div className="field-label">I want to play as</div>
+          <div className="role-choice-row">
+            {roleChoices.map((roleChoice) => (
+              <button
+                key={roleChoice.value}
+                type="button"
+                className={roleChoice.value === rolePreference ? "role-choice role-choice-selected" : "role-choice"}
+                onClick={() => setRolePreference(roleChoice.value)}
+              >
+                {roleChoice.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
-            className="secondary-button"
+            className="big-button"
+            data-testid="play-button"
             onClick={() => {
               const validNickname = getValidNicknameOrShowError();
-              const partyCodeValidation = privateGameCodeSchema.safeParse(typedPartyCode);
-              if (!partyCodeValidation.success) {
-                showError("Party codes are 4 letters");
-                return;
-              }
               if (validNickname) {
-                sendLobbyMessage({ type: "joinPrivateGame", nickname: validNickname, privateGameCode: partyCodeValidation.data });
+                sendLobbyMessage({ type: "joinMatchmakingQueue", nickname: validNickname, rolePreference });
               }
             }}
           >
-            Join
+            Play
           </button>
         </div>
-      </div>
 
-      {visibleErrorMessage && <div className="lobby-error">{visibleErrorMessage}</div>}
-      <p className="rotate-hint">Best played with your phone sideways.</p>
+        {/* Right (or below): playing with a friend in the room, by party code. */}
+        <div className="lobby-column">
+          <div className="party-code-section">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                const validNickname = getValidNicknameOrShowError();
+                if (validNickname) {
+                  sendLobbyMessage({ type: "createPrivateGame", nickname: validNickname, rolePreference });
+                }
+              }}
+            >
+              Create party code
+            </button>
+            <div className="party-code-join-row">
+              <input
+                className="text-field party-code-field"
+                value={typedPartyCode}
+                maxLength={4}
+                placeholder="CODE"
+                autoCapitalize="characters"
+                onChange={(changeEvent) => setTypedPartyCode(changeEvent.target.value.toUpperCase())}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  const validNickname = getValidNicknameOrShowError();
+                  const partyCodeValidation = privateGameCodeSchema.safeParse(typedPartyCode);
+                  if (!partyCodeValidation.success) {
+                    showError("Party codes are 4 letters");
+                    return;
+                  }
+                  if (validNickname) {
+                    sendLobbyMessage({
+                      type: "joinPrivateGame",
+                      nickname: validNickname,
+                      privateGameCode: partyCodeValidation.data,
+                    });
+                  }
+                }}
+              >
+                Join
+              </button>
+            </div>
+          </div>
+
+          {visibleErrorMessage && <div className="lobby-error">{visibleErrorMessage}</div>}
+          <p className="rotate-hint">Best played with your phone sideways.</p>
+        </div>
+      </div>
     </div>
   );
 }

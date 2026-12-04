@@ -151,3 +151,24 @@
   padding: 1px 6px;
   border-radius: 10px;
 }
+
+/* Empty power-up slots: a faint dashed outline that just says "something can go here". */
+.ability-button.ability-button-empty {
+  background: transparent;
+  border: 2px dashed rgb(255 255 255 / 0.3);
+  color: rgb(255 255 255 / 0.45);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.ability-button-empty .ability-button-icon {
+  opacity: 0.4;
+}
+
+/* Short landscape phones (most phones held sideways): tighten the cluster a little. */
+@media (orientation: landscape) and (max-height: 430px) {
+  .action-bar {
+    transform: scale(0.9);
+    transform-origin: bottom right;
+  }
+}
