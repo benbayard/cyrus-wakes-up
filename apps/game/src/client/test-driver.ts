@@ -1,5 +1,6 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
-import type { AvailableInteraction, GameState } from "@cyrus/shared/game-rules";
+import { getInteractiveObjectDefinition } from "@cyrus/shared/apartment";
+import { type AvailableInteraction, type GameState, getNextStepOfTicket } from "@cyrus/shared/game-rules";
 import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/ActionBar.tsx";
 import { movementInput } from "./input/movement-input.ts";
 import { type ClientScreen, liveMovementState, useGameClientStore } from "./state/game-client-store.ts";
@@ -20,6 +21,17 @@ export interface CyrusTestDriver {
   getAvailableInteractions(): AvailableInteraction[];
   /** Press the context button for its current best interaction. Returns that interaction, or null if none. */
   pressContextButton(): AvailableInteraction | null;
+  /**
+   * For the oldest open task ticket: which step is next and a spot on open floor in front
+   * of that step's station to walk to (null when there's no ticket).
+   */
+  getOldestTicketNextStep(): { ticketNumber: number; completedStepCount: number; standingSpot: FloorPosition } | null;
+  /**
+   * Steers this phone's player to a spot with the virtual stick, running inside the page so it
+   * reacts every 30 ms instead of waiting on a test-runner round trip. Resolves true when it
+   * got within `closeEnoughInMetres`, false if it gave up after `timeoutInMilliseconds`.
+   */
+  walkTo(destination: FloorPosition, closeEnoughInMetres: number, timeoutInMilliseconds: number): Promise<boolean>;
   /** Hold the virtual stick at (x, y) in -1…1 until `releaseStick` is called. */
   holdStick(stickX: number, stickY: number): void;
   releaseStick(): void;
@@ -55,6 +67,58 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
       const screen = useGameClientStore.getState().screen;
       return screen.screenName === "inGame" ? pressContextButtonForRole(screen.myRole) : null;
     },
+    getOldestTicketNextStep: () => {
+      const oldestTicket = useGameClientStore.getState().latestGameState?.taskTickets[0];
+      const nextStep = oldestTicket ? getNextStepOfTicket(oldestTicket) : undefined;
+      const station = nextStep ? getInteractiveObjectDefinition(nextStep.stationIdentifier) : undefined;
+      if (!oldestTicket || station?.objectKind !== "station") {
+        return null;
+      }
+      // Every station has open floor on its south side, so stand just in front of that edge.
+      const standingSpot = {
+        x: station.footprint.centre.x,
+        z: station.footprint.centre.z + station.footprint.depthAlongZ / 2 + 0.45,
+      };
+      return { ticketNumber: oldestTicket.ticketNumber, completedStepCount: oldestTicket.completedStepCount, standingSpot };
+    },
+    walkTo: (destination, closeEnoughInMetres, timeoutInMilliseconds) =>
+      new Promise<boolean>((resolveWalk) => {
+        const giveUpAtMilliseconds = performance.now() + timeoutInMilliseconds;
+        // Simple obstacle handling: if we've barely moved for a while, slide sideways for a bit
+        // (alternating sides) to get around the couch or table, then head for the target again.
+        let lastProgressCheck = { atMilliseconds: performance.now(), remainingDistance: Number.POSITIVE_INFINITY };
+        let sidestepUntilMilliseconds = 0;
+        let sidestepDirection = 1;
+        const steeringTimer = setInterval(() => {
+          const nowInMilliseconds = performance.now();
+          const currentPosition = liveMovementState.localPlayerPosition;
+          const offsetAlongX = destination.x - currentPosition.x;
+          const offsetAlongZ = destination.z - currentPosition.z;
+          const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
+          const hasArrived = remainingDistance <= closeEnoughInMetres;
+          if (hasArrived || nowInMilliseconds > giveUpAtMilliseconds) {
+            clearInterval(steeringTimer);
+            movementInput.testDriverVector = null;
+            resolveWalk(hasArrived);
+            return;
+          }
+          if (nowInMilliseconds - lastProgressCheck.atMilliseconds > 600) {
+            if (lastProgressCheck.remainingDistance - remainingDistance < 0.15) {
+              sidestepUntilMilliseconds = nowInMilliseconds + 500;
+              sidestepDirection = -sidestepDirection;
+            }
+            lastProgressCheck = { atMilliseconds: nowInMilliseconds, remainingDistance };
+          }
+          const towardsTarget = { x: offsetAlongX / remainingDistance, z: offsetAlongZ / remainingDistance };
+          const steeringDirection =
+            nowInMilliseconds < sidestepUntilMilliseconds
+              ? { x: -towardsTarget.z * sidestepDirection, z: towardsTarget.x * sidestepDirection }
+              : towardsTarget;
+          // Ease off near the target so it doesn't overshoot; stick "up" walks towards -z.
+          const stickStrength = Math.min(1, Math.max(0.3, remainingDistance / 1.5));
+          movementInput.testDriverVector = { x: steeringDirection.x * stickStrength, y: -steeringDirection.z * stickStrength };
+        }, 30);
+      }),
     holdStick: (stickX, stickY) => {
       movementInput.testDriverVector = { x: stickX, y: stickY };
     },

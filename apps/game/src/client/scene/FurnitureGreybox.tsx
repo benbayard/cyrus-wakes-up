@@ -1,141 +1,134 @@
 import {
-  type FloorFootprint,
   getInteractiveObjectDefinition,
   type InteractiveObjectDefinition,
   interactiveObjectDefinitions,
 } from "@cyrus/shared/apartment";
 import type { GameState, InteractiveObjectState } from "@cyrus/shared/game-rules";
+import { memo } from "react";
+import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
+import { InteractiveObjectLocalModel, MouthableWarningRing } from "../models/interactive-object-models.tsx";
 import { useGameClientStore } from "../state/game-client-store.ts";
 
 /**
- * Placeholder furniture and objects, drawn from the shared object list and coloured by
- * their current state. Simple boxes and balls until real models arrive in milestone 7;
- * the point for now is that every state change (drawer open, vase on the floor, crayon
- * gone) is visible to both players.
+ * Every interactive object from the shared object list, drawn with its model (see
+ * ../models) in its current state, so every change (drawer open, vase smashed on the
+ * floor, crayon gone into Cyrus's mouth) is visible to both players. The name is from
+ * the greybox milestone and is kept so GameScene doesn't need to change.
+ *
+ * This file decides *where* and *whether* an object is drawn from the game state; the
+ * models decide what each state looks like. Objects added to the shared list later
+ * (e.g. new stations) are drawn automatically, with a stand-in model until they get one.
  */
+
+/** Tippables land this far south of where they stood (towards the cameras, so the mess is visible). */
+const knockedOverLandingOffsetAlongZInMetres = 0.6;
+
 export function FurnitureGreybox() {
   const objectStates = useGameClientStore((state) => state.latestGameState?.objectStates);
-  const cyrusStatus = useGameClientStore((state) => state.latestGameState?.cyrusStatus);
+  const climbingObjectIdentifier = useGameClientStore(
+    (state) => state.latestGameState?.cyrusStatus.climbingObjectIdentifier ?? null,
+  );
 
   return (
     <group>
-      {interactiveObjectDefinitions.map((objectDefinition) => (
-        <InteractiveObjectModel
-          key={objectDefinition.objectIdentifier}
-          objectDefinition={objectDefinition}
-          objectState={objectStates?.[objectDefinition.objectIdentifier]}
-          allObjectStates={objectStates}
-          climbingObjectIdentifier={cyrusStatus?.climbingObjectIdentifier ?? null}
-        />
-      ))}
+      {interactiveObjectDefinitions.map((objectDefinition) => {
+        const drawing = describeHowToDrawObject(objectDefinition, objectStates, climbingObjectIdentifier);
+        return drawing.isVisible ? (
+          <PlacedInteractiveObject
+            key={objectDefinition.objectIdentifier}
+            objectDefinition={objectDefinition}
+            isOpen={drawing.isOpen}
+            isKnockedOntoFloor={drawing.isKnockedOntoFloor}
+            isCyrusClimbingOnIt={drawing.isCyrusClimbingOnIt}
+          />
+        ) : null;
+      })}
     </group>
   );
 }
 
-function FootprintBox(props: {
-  readonly footprint: FloorFootprint;
-  readonly heightInMetres: number;
-  readonly color: string;
-  readonly offsetAlongZ?: number;
-}) {
-  const { footprint, heightInMetres, color, offsetAlongZ = 0 } = props;
-  return (
-    <mesh position={[footprint.centre.x, heightInMetres / 2, footprint.centre.z + offsetAlongZ]} castShadow receiveShadow>
-      <boxGeometry args={[footprint.widthAlongX, heightInMetres, footprint.depthAlongZ]} />
-      <meshStandardMaterial color={color} />
-    </mesh>
-  );
+interface ObjectDrawingDecision {
+  readonly isVisible: boolean;
+  readonly isOpen: boolean;
+  readonly isKnockedOntoFloor: boolean;
+  readonly isCyrusClimbingOnIt: boolean;
 }
 
-function InteractiveObjectModel(props: {
-  readonly objectDefinition: InteractiveObjectDefinition;
-  readonly objectState: InteractiveObjectState | undefined;
-  readonly allObjectStates: GameState["objectStates"] | undefined;
-  readonly climbingObjectIdentifier: string | null;
-}) {
-  const { objectDefinition, objectState, allObjectStates, climbingObjectIdentifier } = props;
-
+function describeHowToDrawObject(
+  objectDefinition: InteractiveObjectDefinition,
+  objectStates: GameState["objectStates"] | undefined,
+  climbingObjectIdentifier: string | null,
+): ObjectDrawingDecision {
+  const objectState: InteractiveObjectState | undefined = objectStates?.[objectDefinition.objectIdentifier];
+  const drawnNormally = { isVisible: true, isOpen: false, isKnockedOntoFloor: false, isCyrusClimbingOnIt: false };
   switch (objectDefinition.objectKind) {
     case "solidFurniture":
     case "station":
-      return (
-        <FootprintBox
-          footprint={objectDefinition.footprint}
-          heightInMetres={objectDefinition.heightInMetres}
-          color={objectDefinition.greyboxColor}
-        />
-      );
-
-    case "climbable": {
-      // A soft yellow glow on top while Cyrus is standing on it, so the parent spots trouble.
-      const isCyrusOnIt = climbingObjectIdentifier === objectDefinition.objectIdentifier;
-      return (
-        <FootprintBox
-          footprint={objectDefinition.footprint}
-          heightInMetres={objectDefinition.heightInMetres}
-          color={isCyrusOnIt ? "#f5c542" : objectDefinition.greyboxColor}
-        />
-      );
-    }
-
-    case "openable": {
-      const isOpen = objectState?.objectKind === "openable" && objectState.isOpen;
-      // Open drawers and cabinet doors stick out into the room (towards +z), bright so they're easy to notice.
-      return (
-        <FootprintBox
-          footprint={objectDefinition.footprint}
-          heightInMetres={objectDefinition.heightInMetres}
-          color={isOpen ? "#ff8a3d" : objectDefinition.greyboxColor}
-          offsetAlongZ={isOpen ? 0.3 : 0}
-        />
-      );
-    }
-
-    case "tippable": {
+      return drawnNormally;
+    case "climbable":
+      return { ...drawnNormally, isCyrusClimbingOnIt: climbingObjectIdentifier === objectDefinition.objectIdentifier };
+    case "openable":
+      return { ...drawnNormally, isOpen: objectState?.objectKind === "openable" && objectState.isOpen };
+    case "tippable":
+      // Hidden until the first game state arrives, and once the parent has cleaned it up.
       if (objectState?.objectKind !== "tippable" || objectState.tippableStatus === "cleanedUp") {
-        return null;
+        return { ...drawnNormally, isVisible: false };
       }
-      const isOnFloor = objectState.tippableStatus === "onFloor";
-      const isBroken = isOnFloor && objectDefinition.breaksWhenItFalls;
-      return (
-        <mesh
-          position={[
-            objectDefinition.position.x,
-            isOnFloor ? 0.06 : objectDefinition.restingHeightInMetres + 0.12,
-            objectDefinition.position.z + (isOnFloor ? 0.6 : 0),
-          ]}
-          rotation={[0, 0, isOnFloor ? Math.PI / 2 : 0]}
-          scale={isBroken ? [1.4, 0.4, 1.4] : [1, 1, 1]}
-          castShadow
-        >
-          <boxGeometry args={[0.22, 0.24, 0.22]} />
-          <meshStandardMaterial color={isBroken ? "#555555" : objectDefinition.greyboxColor} />
-        </mesh>
-      );
-    }
-
+      return { ...drawnNormally, isKnockedOntoFloor: objectState.tippableStatus === "onFloor" };
     case "mouthable": {
+      // Only drawn while lying around (not in Cyrus's mouth, put away or eaten), and not while tucked in a closed cupboard.
       const isLyingAround = objectState?.objectKind === "mouthable" && objectState.mouthableStatus === "lyingAround";
       const hidingContainer = objectDefinition.hiddenInsideObjectIdentifier
-        ? allObjectStates?.[objectDefinition.hiddenInsideObjectIdentifier]
+        ? objectStates?.[objectDefinition.hiddenInsideObjectIdentifier]
         : undefined;
       const isHiddenAway = hidingContainer?.objectKind === "openable" && !hidingContainer.isOpen;
-      if (!isLyingAround || isHiddenAway) {
-        return null;
-      }
-      return (
-        <mesh position={[objectDefinition.position.x, 0.07, objectDefinition.position.z]} castShadow>
-          <sphereGeometry args={[0.07, 12, 12]} />
-          <meshStandardMaterial
-            color={objectDefinition.greyboxColor}
-            emissive={objectDefinition.greyboxColor}
-            emissiveIntensity={0.25}
-          />
-        </mesh>
-      );
+      return { ...drawnNormally, isVisible: isLyingAround && !isHiddenAway };
     }
   }
 }
+
+/** Puts an object's model where it belongs. Memoised on plain booleans, so a game-state tick only re-renders what changed. */
+const PlacedInteractiveObject = memo(function PlacedInteractiveObject(props: {
+  readonly objectDefinition: InteractiveObjectDefinition;
+  readonly isOpen: boolean;
+  readonly isKnockedOntoFloor: boolean;
+  readonly isCyrusClimbingOnIt: boolean;
+}) {
+  const { objectDefinition, isOpen, isKnockedOntoFloor, isCyrusClimbingOnIt } = props;
+  const visualState = { isOpen, isKnockedOntoFloor, isCyrusClimbingOnIt };
+  // Each object is baked into a few merged meshes (see BakedStaticModel) and re-baked when its state changes.
+  const bakedModel = (
+    <BakedStaticModel bakeKey={`${isOpen}|${isKnockedOntoFloor}|${isCyrusClimbingOnIt}`}>
+      <InteractiveObjectLocalModel objectDefinition={objectDefinition} visualState={visualState} />
+    </BakedStaticModel>
+  );
+
+  switch (objectDefinition.objectKind) {
+    case "tippable": {
+      const { position, restingHeightInMetres } = objectDefinition;
+      return (
+        <group
+          position={
+            isKnockedOntoFloor
+              ? [position.x, 0, position.z + knockedOverLandingOffsetAlongZInMetres]
+              : [position.x, restingHeightInMetres, position.z]
+          }
+        >
+          {bakedModel}
+        </group>
+      );
+    }
+    case "mouthable":
+      return (
+        <group position={[objectDefinition.position.x, 0, objectDefinition.position.z]}>
+          <MouthableWarningRing />
+          {bakedModel}
+        </group>
+      );
+    default:
+      return <group position={[objectDefinition.footprint.centre.x, 0, objectDefinition.footprint.centre.z]}>{bakedModel}</group>;
+  }
+});
 
 /** How high Cyrus should be drawn: on top of the furniture he's climbing, otherwise on the floor. */
 export function getCyrusStandingHeight(climbingObjectIdentifier: string | null): number {

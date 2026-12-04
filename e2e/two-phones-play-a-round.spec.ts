@@ -1,4 +1,4 @@
-import { type Browser, devices, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, devices, expect, type Page, test } from "@playwright/test";
 // Brings the `window.__cyrusTestDriver` type into scope.
 import type {} from "../apps/game/src/client/test-driver.ts";
 
@@ -8,9 +8,20 @@ import type {} from "../apps/game/src/client/test-driver.ts";
  * state instead of tapping on the 3D canvas.
  */
 
+/**
+ * Phones opened by the current test. Each test closes them at its end (so their 3D scenes stop
+ * using the CPU before the next test starts). Done inside the test rather than in afterEach,
+ * which would race with Playwright saving the failure trace.
+ */
+const phoneContextsOpenInThisTest: BrowserContext[] = [];
+async function closeThisTestsPhones() {
+  await Promise.all(phoneContextsOpenInThisTest.splice(0).map((phoneContext) => phoneContext.close()));
+}
+
 async function openPhone(browser: Browser, deviceName: "iPhone 15" | "Pixel 7", nickname: string, roleLabel: string) {
   const { defaultBrowserType: _ignoredBrowserType, ...deviceSettings } = devices[deviceName];
   const phoneContext = await browser.newContext({ ...deviceSettings });
+  phoneContextsOpenInThisTest.push(phoneContext);
   const phonePage = await phoneContext.newPage();
   await phonePage.goto("/");
   await phonePage.getByLabel("Your name").fill(nickname);
@@ -31,37 +42,13 @@ const driver = {
   pressContextButton: (phonePage: Page) => phonePage.evaluate(() => window.__cyrusTestDriver!.pressContextButton()),
 };
 
-/**
- * Steers a phone's player towards a spot with the virtual stick, like a person would.
- * Busy CI machines can lag between "hold stick" and "release stick", so it eases off near
- * the target, and re-checks after letting go, correcting any overshoot.
- */
+/** Walks a phone's player to a spot (steering happens inside the page; see the test driver). */
 async function walkTo(phonePage: Page, destination: { x: number; z: number }, closeEnoughInMetres = 0.4) {
-  for (let approachAttempt = 0; approachAttempt < 4; approachAttempt += 1) {
-    for (let steeringStep = 0; steeringStep < 120; steeringStep += 1) {
-      const currentPosition = await driver.getLocalPlayerPosition(phonePage);
-      const offsetAlongX = destination.x - currentPosition.x;
-      const offsetAlongZ = destination.z - currentPosition.z;
-      const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
-      if (remainingDistance <= closeEnoughInMetres) {
-        break;
-      }
-      const stickStrength = Math.min(1, Math.max(0.25, remainingDistance / 2.5));
-      // Stick "up" walks north (towards -z), so flip z for the stick's y axis.
-      await driver.holdStick(
-        phonePage,
-        (offsetAlongX / remainingDistance) * stickStrength,
-        (-offsetAlongZ / remainingDistance) * stickStrength,
-      );
-      await phonePage.waitForTimeout(60);
-    }
-    await driver.releaseStick(phonePage);
-    await phonePage.waitForTimeout(150);
-    const settledPosition = await driver.getLocalPlayerPosition(phonePage);
-    if (Math.hypot(destination.x - settledPosition.x, destination.z - settledPosition.z) <= closeEnoughInMetres + 0.3) {
-      return;
-    }
-  }
+  const hasArrived = await phonePage.evaluate(
+    ([target, closeEnough]) => window.__cyrusTestDriver!.walkTo(target, closeEnough, 15_000),
+    [destination, closeEnoughInMetres] as const,
+  );
+  expect(hasArrived, `walking to ${JSON.stringify(destination)}`).toBe(true);
 }
 
 test("two phones get matched, see each other move, and the parent tidies up", async ({ browser }) => {
@@ -123,11 +110,12 @@ test("two phones get matched, see each other move, and the parent tidies up", as
 
   // A screenshot check that the 3D scene actually drew something.
   expect((await parentPhone.locator("canvas").screenshot()).byteLength).toBeGreaterThan(5_000);
+  await closeThisTestsPhones();
 });
 
-test("Cyrus cries with Space and the parent soothes him by holding E next to him", async ({ browser }) => {
-  // Waits out the 30-second tidy-up rush, so this test needs more time than the default.
-  test.setTimeout(120_000);
+test("Cyrus cries with Space, the parent soothes him with E, then finishes a task ticket for a power-up", async ({ browser }) => {
+  // Waits out the 30-second tidy-up rush and then walks between stations, so it needs more time.
+  test.setTimeout(180_000);
   const parentPhone = await openPhone(browser, "iPhone 15", "Soothing parent", "Parent");
   const cyrusPhone = await openPhone(browser, "Pixel 7", "Crying Cyrus", "Cyrus");
   await parentPhone.getByTestId("play-button").click();
@@ -152,4 +140,36 @@ test("Cyrus cries with Space and the parent soothes him by holding E next to him
   await expect(parentPhone.getByTestId("crying-alert")).toBeHidden({ timeout: 5_000 });
   await parentPhone.keyboard.up("KeyE");
   await expect(cyrusPhone.getByTestId("happenings-feed")).toContainText("Cyrus is calm again");
+
+  // Then the parent works through task tickets, step by step, holding E at each station (a tap
+  // is enough for the quick steps), until one pays out its power-up. On a slow test machine a
+  // ticket can run out mid-way; then the parent just carries on with the next oldest one.
+  await expect(parentPhone.getByTestId("task-ticket").first()).toBeVisible({ timeout: 25_000 });
+  const powerUpSlotOne = parentPhone.getByTestId("power-up-slot-1");
+  for (let stepAttempt = 0; stepAttempt < 12; stepAttempt += 1) {
+    if ((await powerUpSlotOne.textContent())?.includes("×")) {
+      break;
+    }
+    const nextStep = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getOldestTicketNextStep());
+    if (!nextStep) {
+      // No ticket open right now; the next one arrives within seconds.
+      await parentPhone.waitForTimeout(1_000);
+      continue;
+    }
+    await walkTo(parentPhone, nextStep.standingSpot, 0.35);
+    await parentPhone.keyboard.down("KeyE");
+    await expect
+      .poll(
+        async () => {
+          const stepNow = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getOldestTicketNextStep());
+          return stepNow?.ticketNumber !== nextStep.ticketNumber || stepNow.completedStepCount > nextStep.completedStepCount;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+    await parentPhone.keyboard.up("KeyE");
+  }
+  // The reward shows up in power-up slot 1 with a quantity badge.
+  await expect(powerUpSlotOne).toContainText("×1");
+  await closeThisTestsPhones();
 });

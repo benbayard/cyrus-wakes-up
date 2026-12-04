@@ -299,7 +299,7 @@ body,
 
 .hud-alerts {
   position: absolute;
-  top: 64px;
+  top: 124px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -369,4 +369,23 @@ body,
   gap: 8px;
   align-items: center;
   margin-top: 10px;
+}
+
+/* Boo-boo crosses with the sound toggle tucked underneath. */
+.hud-top-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.mute-toggle-button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: rgb(0 0 0 / 0.35);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
 }

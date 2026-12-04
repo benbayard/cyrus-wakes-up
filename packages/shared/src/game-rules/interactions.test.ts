@@ -58,9 +58,9 @@ describe("drawers and cabinets", () => {
   it("Cyrus can open a drawer he's next to, and the parent can close it", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: besideTheUtensilDrawer, cyrus: besideTheUtensilDrawer });
     gameState = doInteraction(gameState, "cyrus", "openObject", "kitchenUtensilDrawer");
-    expect(gameState.objectStates.kitchenUtensilDrawer).toEqual({ objectKind: "openable", isOpen: true });
+    expect(gameState.objectStates.kitchenUtensilDrawer).toEqual({ objectKind: "openable", isOpen: true, isLocked: false });
     gameState = doInteraction(gameState, "parent", "closeObject", "kitchenUtensilDrawer");
-    expect(gameState.objectStates.kitchenUtensilDrawer).toEqual({ objectKind: "openable", isOpen: false });
+    expect(gameState.objectStates.kitchenUtensilDrawer).toEqual({ objectKind: "openable", isOpen: false, isLocked: false });
   });
 
   it("nothing is in reach from across the apartment", () => {

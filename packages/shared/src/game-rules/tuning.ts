@@ -81,6 +81,27 @@ export const gameTuning = {
   /** The parent's power-up slots (keys 1, 2, 3). Several of the same item stack in one slot. */
   parentPowerUpSlotCount: 3,
 
+  // ── Task tickets (milestone 5b) ─────────────────────────────────────────────
+  /** The first ticket arrives this long after Cyrus wakes; then one every interval (shorter in the second hour). */
+  firstTaskTicketDelayInMilliseconds: 5_000,
+  taskTicketIntervalFirstHourInMilliseconds: 20_000,
+  taskTicketIntervalSecondHourInMilliseconds: 14_000,
+  maximumOpenTaskTickets: 3,
+  parentMoraleGainedForFinishingTicket: 4,
+  parentMoraleLostForMissedTicket: 5,
+
+  // ── Power-ups ───────────────────────────────────────────────────────────────
+  fancyCoffeeMoraleBoost: 20,
+  /** A pacifier stops crying on the spot and keeps Cyrus from crying again for a while. */
+  pacifierCryCooldownInMilliseconds: 20_000,
+  /** Escape minigames: presses needed, and the longest he can be kept busy. */
+  squeakyToyEscapePresses: 6,
+  squeakyToyMaximumDurationInMilliseconds: 5_000,
+  highChairEscapePresses: 12,
+  highChairMaximumDurationInMilliseconds: 12_000,
+  playpenEscapePresses: 18,
+  playpenMaximumDurationInMilliseconds: 15_000,
+
   /** How many recent happenings ("Cyrus pulled down the vase!") the HUD keeps. */
   recentHappeningsToKeep: 4,
 } as const;

@@ -38,3 +38,19 @@ export function pickDistinctItemsWithSeededRandom<ItemType>(
   }
   return shuffledCandidates.slice(0, Math.max(0, Math.min(numberOfItemsToPick, shuffledCandidates.length)));
 }
+
+/**
+ * One step of the same Mulberry32 generator, for code that keeps the generator's state in
+ * plain data (the game state travels over the network, so it can't hold a closure).
+ * Returns a number in [0, 1) and the state to store for next time.
+ */
+export function drawRandomFractionFromStoredState(storedGeneratorState: number): {
+  readonly randomFraction: number;
+  readonly nextGeneratorState: number;
+} {
+  const nextGeneratorState = (storedGeneratorState + 0x6d2b79f5) >>> 0;
+  let mixedBits = nextGeneratorState;
+  mixedBits = Math.imul(mixedBits ^ (mixedBits >>> 15), mixedBits | 1);
+  mixedBits ^= mixedBits + Math.imul(mixedBits ^ (mixedBits >>> 7), mixedBits | 61);
+  return { randomFraction: ((mixedBits ^ (mixedBits >>> 14)) >>> 0) / 4294967296, nextGeneratorState };
+}

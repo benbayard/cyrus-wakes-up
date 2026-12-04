@@ -1,77 +1,60 @@
-import { apartmentOuterBounds, apartmentRoomAreas } from "@cyrus/shared/apartment";
 import type { ClutterItem } from "@cyrus/shared/game-rules";
+import { useFrame } from "@react-three/fiber";
+import { memo } from "react";
+import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
+import { getClutterModel } from "../models/ClutterModels.tsx";
+import { RoomDressingModel } from "../models/RoomDressingModel.tsx";
 
 /**
- * Milestone 2 "grey box": coloured floors per room, outer walls and starting clutter,
- * drawn straight from the shared apartment layout so the client and server always agree
- * on where the walls are. Real furniture models replace this in milestone 7.
+ * The apartment around the furniture: floors, walls (with the low "dollhouse cutaway"
+ * south wall the follow camera looks over), windows, party decorations and the clutter
+ * still waiting to be tidied up. Kept under its milestone-2 name so GameScene doesn't
+ * change; the models themselves live in ../models.
  */
-
-const wallHeightInMetres = 1.2;
-const wallThicknessInMetres = 0.15;
-const cutawayWallHeightInMetres = 0.25;
-
 export function ApartmentGreybox({ clutterItems }: { readonly clutterItems: readonly ClutterItem[] }) {
-  const { minimumCorner, maximumCorner } = apartmentOuterBounds;
-  const apartmentWidth = maximumCorner.x - minimumCorner.x;
-  const apartmentDepth = maximumCorner.z - minimumCorner.z;
-
   return (
     <group>
-      {apartmentRoomAreas.map((roomArea) => {
-        const roomWidth = roomArea.maximumCorner.x - roomArea.minimumCorner.x;
-        const roomDepth = roomArea.maximumCorner.z - roomArea.minimumCorner.z;
-        return (
-          <mesh
-            key={roomArea.roomIdentifier}
-            rotation-x={-Math.PI / 2}
-            position={[roomArea.minimumCorner.x + roomWidth / 2, 0, roomArea.minimumCorner.z + roomDepth / 2]}
-            receiveShadow
-          >
-            <planeGeometry args={[roomWidth, roomDepth]} />
-            <meshStandardMaterial color={roomArea.greyboxFloorColor} />
-          </mesh>
-        );
-      })}
-
-      {/* South wall: a low baseboard ("dollhouse cutaway"). The follow camera always looks
-          north from behind the player, so a full-height wall here would block the view. */}
-      <mesh position={[apartmentWidth / 2, cutawayWallHeightInMetres / 2, apartmentDepth + wallThicknessInMetres / 2]}>
-        <boxGeometry args={[apartmentWidth, cutawayWallHeightInMetres, wallThicknessInMetres]} />
-        <meshStandardMaterial color="#f3ede4" />
-      </mesh>
-
-      {/* The other three outer walls. */}
-      {[
-        { centre: [apartmentWidth / 2, -wallThicknessInMetres / 2], size: [apartmentWidth, wallThicknessInMetres] },
-        { centre: [-wallThicknessInMetres / 2, apartmentDepth / 2], size: [wallThicknessInMetres, apartmentDepth] },
-        {
-          centre: [apartmentWidth + wallThicknessInMetres / 2, apartmentDepth / 2],
-          size: [wallThicknessInMetres, apartmentDepth],
-        },
-      ].map((outerWall) => (
-        <mesh
-          key={outerWall.centre.join(",")}
-          position={[outerWall.centre[0] ?? 0, wallHeightInMetres / 2, outerWall.centre[1] ?? 0]}
-          castShadow
-        >
-          <boxGeometry args={[outerWall.size[0], wallHeightInMetres, outerWall.size[1]]} />
-          <meshStandardMaterial color="#f3ede4" />
-        </mesh>
-      ))}
-
+      <StaticRoomDressing />
       {clutterItems
         .filter((clutterItem) => !clutterItem.isPutAway)
-        .map((clutterItem) => (
-          <mesh
-            key={clutterItem.clutterItemIdentifier}
-            position={[clutterItem.position.x, 0.12, clutterItem.position.z]}
-            castShadow
-          >
-            <boxGeometry args={[0.35, 0.24, 0.35]} />
-            <meshStandardMaterial color="#e46a4c" />
-          </mesh>
-        ))}
+        .map((clutterItem) => {
+          const ClutterModel = getClutterModel(clutterItem.clutterItemIdentifier);
+          return (
+            <group key={clutterItem.clutterItemIdentifier} position={[clutterItem.position.x, 0, clutterItem.position.z]}>
+              <BakedStaticModel bakeKey={clutterItem.clutterItemIdentifier}>
+                <ClutterModel />
+              </BakedStaticModel>
+            </group>
+          );
+        })}
+      {import.meta.env.DEV && <DevelopmentRenderStatsReporter />}
     </group>
   );
+}
+
+/**
+ * Game-state updates arrive many times a second with a fresh clutter list, which
+ * re-renders this component; memo keeps that from re-rendering the hundreds of static
+ * dressing meshes along with it.
+ */
+const StaticRoomDressing = memo(RoomDressingModel);
+
+declare global {
+  interface Window {
+    /** Dev builds only: what the last frame cost, for checking the low-poly budget from tests or the console. */
+    __cyrusRenderStats?: { triangles: number; drawCalls: number };
+  }
+}
+
+/** Copies the renderer's per-frame counters onto `window` in development, without allocating per frame. */
+function DevelopmentRenderStatsReporter() {
+  useFrame((frameState) => {
+    if (!window.__cyrusRenderStats) {
+      window.__cyrusRenderStats = { triangles: 0, drawCalls: 0 };
+    }
+    const renderStats = window.__cyrusRenderStats;
+    renderStats.triangles = frameState.gl.info.render.triangles;
+    renderStats.drawCalls = frameState.gl.info.render.calls;
+  });
+  return null;
 }

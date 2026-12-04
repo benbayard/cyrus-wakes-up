@@ -69,7 +69,9 @@ describe("apartment layout", () => {
 
   it.each(
     interactiveObjectDefinitions.flatMap((objectDefinition) =>
-      objectDefinition.objectKind === "openable" || objectDefinition.objectKind === "climbable"
+      objectDefinition.objectKind === "openable" ||
+      objectDefinition.objectKind === "climbable" ||
+      objectDefinition.objectKind === "station"
         ? [[objectDefinition.objectIdentifier, objectDefinition.footprint] as const]
         : [],
     ),

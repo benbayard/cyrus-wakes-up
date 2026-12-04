@@ -43,6 +43,11 @@ export const gameRoomClientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("stopHoldingInteraction"),
   }),
   z.object({
+    /** The parent pressed a power-up key (1, 2, 3 → slot 0, 1, 2). */
+    type: z.literal("usePowerUp"),
+    slotIndex: z.number().int().min(0).max(2),
+  }),
+  z.object({
     /** Cyrus pressed an ability button (Space, 1, 2, 3). */
     type: z.literal("activateCyrusAbility"),
     ability: cyrusAbilitySchema,

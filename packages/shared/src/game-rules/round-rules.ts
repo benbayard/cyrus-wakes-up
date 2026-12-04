@@ -15,6 +15,8 @@ import {
   type RoundEndReason,
 } from "./game-state.ts";
 import { advanceHeldInteraction } from "./interactions.ts";
+import { advanceContainment } from "./power-ups.ts";
+import { advanceTaskTickets } from "./task-tickets.ts";
 import { gameTuning, parentMoraleSpeedBands } from "./tuning.ts";
 
 /**
@@ -146,7 +148,16 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
     return updatedState;
   }
 
-  // Whatever the parent is holding the button for (soothing, changing a diaper) fills up.
+  // Task tickets: new ones arrive, open ones count down (missing one costs morale).
+  updatedState = advanceTaskTickets(updatedState, elapsedMilliseconds);
+  if (updatedState.phase === "finished") {
+    return updatedState;
+  }
+
+  // Squeaky toy, high chair or playpen: he's let out when its timer runs out.
+  updatedState = advanceContainment(updatedState, elapsedMilliseconds);
+
+  // Whatever the parent is holding the button for (soothing, changing a diaper, a task step) fills up.
   updatedState = advanceHeldInteraction(updatedState, elapsedMilliseconds);
 
   // The wobble meter: standing on furniture fills it; full means a tumble.
@@ -290,8 +301,11 @@ export function getMaximumMovementSpeedInMetresPerSecond(role: PlayerRole, gameS
 
 /** Cyrus sleeps through the tidy-up rush, can't crawl while carried, and freezes mid-roar. */
 export function canRoleMoveInCurrentPhase(role: PlayerRole, gameState: GameState): boolean {
-  // He can't crawl while carried, and stands still mid-roar.
-  if (role === "cyrus" && (gameState.cyrusStatus.isBeingCarried || isCyrusRoaring(gameState.cyrusStatus))) {
+  // He can't crawl while carried or contained (squeaky toy, high chair, playpen), and stands still mid-roar.
+  if (
+    role === "cyrus" &&
+    (gameState.cyrusStatus.isBeingCarried || gameState.cyrusStatus.containment !== null || isCyrusRoaring(gameState.cyrusStatus))
+  ) {
     return false;
   }
   if (gameState.phase === "cyrusAwake") {

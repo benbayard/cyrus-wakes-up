@@ -10,10 +10,21 @@ import { generateChaosBotEvents, runScriptedRound } from "./index.ts";
 const momentCyrusWakesUp = gameTuning.tidyUpRushDurationInMilliseconds;
 
 describe("scripted rounds", () => {
-  it("a calm round ends with Cyrus asleep and the parent winning", () => {
-    const { finalGameState } = runScriptedRound({ randomSeed: 42, scriptedEvents: [] });
+  it("a parent who keeps up (morale topped up every 20 s, like finishing tasks) wins when Cyrus falls asleep", () => {
+    const keepingUpWithChores = Array.from({ length: 20 }, (_unused, choreIndex) => ({
+      happensAtMillisecondsSinceRoundStart: momentCyrusWakesUp + choreIndex * 20_000,
+      event: { kind: "changeParentMorale" as const, moraleChange: 20 },
+    }));
+    const { finalGameState } = runScriptedRound({ randomSeed: 42, scriptedEvents: keepingUpWithChores });
     expect(finalGameState.winningRole).toBe("parent");
     expect(finalGameState.roundEndReason).toBe("cyrusFellAsleepSafely");
+  });
+
+  it("a parent who ignores every task ticket (and the mess) is worn down and loses", () => {
+    const { finalGameState } = runScriptedRound({ randomSeed: 42, scriptedEvents: [] });
+    expect(finalGameState.winningRole).toBe("cyrus");
+    expect(finalGameState.roundEndReason).toBe("parentMoraleRanOut");
+    expect(finalGameState.recentHappenings.some((happening) => happening.description.startsWith("Missed"))).toBe(true);
   });
 
   it("three boo-boos spread across the round give Cyrus the win before nap time", () => {
@@ -99,6 +110,13 @@ describe("chaos bot invariants (property-based)", () => {
             expect(cooldownRemaining).toBeGreaterThanOrEqual(0);
           }
           expect(gameState.cyrusStatus.soiledDiaperCount).toBeLessThanOrEqual(gameTuning.maximumSoiledDiapersPerRound);
+          // The ticket rail never overflows, and slots never hold empty stacks.
+          expect(gameState.taskTickets.length).toBeLessThanOrEqual(gameTuning.maximumOpenTaskTickets);
+          for (const powerUpSlot of gameState.parentStatus.powerUpSlots) {
+            expect(powerUpSlot === null || powerUpSlot.quantity > 0).toBe(true);
+          }
+          // Contained and carried at the same time is impossible.
+          expect(gameState.cyrusStatus.containment !== null && gameState.cyrusStatus.isBeingCarried).toBe(false);
           // A hold never overfills its bar.
           const heldInteraction = gameState.parentStatus.heldInteraction;
           if (heldInteraction) {

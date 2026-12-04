@@ -3,5 +3,8 @@ export * from "./cyrus-abilities.ts";
 export * from "./game-state.ts";
 export * from "./interactions.ts";
 export * from "./movement-validation.ts";
+export * from "./power-ups.ts";
 export * from "./round-rules.ts";
+export * from "./sound-cues.ts";
+export * from "./task-tickets.ts";
 export * from "./tuning.ts";

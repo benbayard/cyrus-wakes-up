@@ -1,6 +1,7 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
 import {
   activateCyrusAbility,
+  activatePowerUpFromSlot,
   advanceGameClock,
   applyInteraction,
   applyReportedPosition,
@@ -194,6 +195,22 @@ export class GameRoomServer extends Server<CloudflareEnvironment> {
         const seat = this.getSeatForConnection(connection);
         if (seat) {
           this.gameState = stopHoldingInteraction(this.gameState, seat.role);
+          this.broadcastSnapshot();
+        }
+        return;
+      }
+
+      case "usePowerUp": {
+        const seat = this.getSeatForConnection(connection);
+        if (seat?.role !== "parent") {
+          return;
+        }
+        const positionsBeforePowerUp = this.gameState.playerPositions;
+        const powerUpResult = activatePowerUpFromSlot(this.gameState, message.slotIndex);
+        if (powerUpResult.wasUsed) {
+          this.gameState = powerUpResult.gameState;
+          // A high chair or playpen moves Cyrus into it.
+          this.correctPlayersMovedByTheRules(positionsBeforePowerUp);
           this.broadcastSnapshot();
         }
         return;

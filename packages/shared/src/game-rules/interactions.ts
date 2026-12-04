@@ -6,7 +6,9 @@ import {
   interactiveObjectDefinitions,
 } from "../apartment/index.ts";
 import { addRecentHappening, type GameState, type InteractiveObjectState, type PlayerRole } from "./game-state.ts";
+import { pressEscapeFromContainment } from "./power-ups.ts";
 import { changeParentMorale, putClutterItemAway, putCyrusDownWherever } from "./round-rules.ts";
+import { completeTaskStep, getNextStepOfTicket, getTaskStepHoldDuration } from "./task-tickets.ts";
 import { gameTuning } from "./tuning.ts";
 
 /**
@@ -33,7 +35,11 @@ export type InteractionAction =
   | "putCyrusDown"
   // Parent, hold-to-fill
   | "sootheCyrus"
-  | "changeDiaper";
+  | "changeDiaper"
+  // Parent: one step of a task ticket (tap or hold, depending on the step)
+  | "doTaskStep"
+  // Cyrus: one press of the squeaky-toy / high-chair escape minigame
+  | "escapeContainment";
 
 /**
  * Which button triggers an interaction: the big context button (E), or the parent's
@@ -102,7 +108,8 @@ function findObjectInteractionsInReach(
         if (distanceInMetres > reach || objectState?.objectKind !== "openable") {
           break;
         }
-        if (role === "cyrus" && !objectState.isOpen) {
+        // Baby-proofed (locked) doors and drawers won't budge for Cyrus.
+        if (role === "cyrus" && !objectState.isOpen && !objectState.isLocked) {
           availableInteractions.push({
             action: "openObject",
             targetIdentifier: objectDefinition.objectIdentifier,
@@ -205,6 +212,32 @@ function findObjectInteractionsInReach(
   }
 
   return availableInteractions;
+}
+
+/** The next step of each open ticket whose station is within the parent's reach. */
+function findTaskStepInteractions(gameState: GameState): InteractionCandidate[] {
+  return gameState.taskTickets.flatMap((taskTicket): InteractionCandidate[] => {
+    const nextStep = getNextStepOfTicket(taskTicket);
+    const station = nextStep ? getInteractiveObjectDefinition(nextStep.stationIdentifier) : undefined;
+    if (!nextStep || station?.objectKind !== "station") {
+      return [];
+    }
+    const distanceInMetres = distanceFromPositionToFootprint(gameState.playerPositions.parent, station.footprint);
+    if (distanceInMetres > gameTuning.interactionReachInMetres) {
+      return [];
+    }
+    const holdDurationInMilliseconds = getTaskStepHoldDuration(gameState, nextStep);
+    return [
+      {
+        action: "doTaskStep",
+        targetIdentifier: String(taskTicket.ticketNumber),
+        buttonLabel: holdDurationInMilliseconds > 0 ? `Hold: ${nextStep.buttonLabel}` : nextStep.buttonLabel,
+        distanceInMetres,
+        priority: ordinaryPriority,
+        ...(holdDurationInMilliseconds > 0 ? { holdDurationInMilliseconds } : {}),
+      },
+    ];
+  });
 }
 
 /** Interactions aimed at Cyrus himself (only the parent has these). */
@@ -313,6 +346,23 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
     if (phase !== "cyrusAwake" || cyrusStatus.isBeingCarried) {
       return [];
     }
+    // Busy with a squeaky toy or stuck in a high chair: his button is the escape minigame.
+    // (In the playpen, escaping is the Wriggle ability instead.)
+    if (cyrusStatus.containment) {
+      return cyrusStatus.containment.containmentKind === "playpen"
+        ? []
+        : [
+            {
+              action: "escapeContainment",
+              targetIdentifier: null,
+              buttonLabel: `${cyrusStatus.containment.containmentKind === "squeakyToy" ? "Squeak!" : "Throw a pea!"} (${cyrusStatus.containment.escapePressesRemaining})`,
+              distanceInMetres: 0,
+              priority: emergencyPriority,
+              holdDurationInMilliseconds: null,
+              inputSlot: "contextButton",
+            },
+          ];
+    }
     availableInteractions = findObjectInteractionsInReach(gameState, "cyrus", gameState.playerPositions.cyrus);
   } else {
     if (phase !== "tidyUpRush" && phase !== "cyrusAwake") {
@@ -322,7 +372,10 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
     // Hands full: while carrying Cyrus the parent can only deal with Cyrus.
     const objectInteractions = cyrusStatus.isBeingCarried
       ? []
-      : findObjectInteractionsInReach(gameState, "parent", gameState.playerPositions.parent);
+      : [
+          ...findObjectInteractionsInReach(gameState, "parent", gameState.playerPositions.parent),
+          ...(phase === "cyrusAwake" ? findTaskStepInteractions(gameState) : []),
+        ];
     availableInteractions = [...interactionsWithCyrus, ...objectInteractions];
   }
 
@@ -371,7 +424,7 @@ export function applyInteraction(
     case "openObject":
       return {
         gameState: addRecentHappening(
-          setObjectState(gameState, targetIdentifier, { objectKind: "openable", isOpen: true }),
+          setObjectState(gameState, targetIdentifier, { objectKind: "openable", isOpen: true, isLocked: false }),
           `Cyrus opened the ${targetName}.`,
         ),
         wasApplied: true,
@@ -379,7 +432,13 @@ export function applyInteraction(
 
     case "closeObject":
       return {
-        gameState: setObjectState(gameState, targetIdentifier, { objectKind: "openable", isOpen: false }),
+        gameState: setObjectState(gameState, targetIdentifier, {
+          objectKind: "openable",
+          isOpen: false,
+          isLocked:
+            gameState.objectStates[targetIdentifier]?.objectKind === "openable" &&
+            gameState.objectStates[targetIdentifier].isLocked,
+        }),
         wasApplied: true,
       };
 
@@ -475,7 +534,14 @@ export function applyInteraction(
         gameState: {
           ...gameState,
           playerPositions: { ...gameState.playerPositions, cyrus: gameState.playerPositions.parent },
-          cyrusStatus: { ...gameState.cyrusStatus, isBeingCarried: true, climbingObjectIdentifier: null, wobbleMeterFraction: 0 },
+          cyrusStatus: {
+            ...gameState.cyrusStatus,
+            isBeingCarried: true,
+            climbingObjectIdentifier: null,
+            wobbleMeterFraction: 0,
+            // Lifting him out of the high chair or playpen (or away from the squeaky toy) frees him.
+            containment: null,
+          },
           parentStatus: {
             ...gameState.parentStatus,
             carryMillisecondsRemaining: gameTuning.parentMaximumCarryDurationInMilliseconds,
@@ -488,6 +554,12 @@ export function applyInteraction(
 
     case "putCyrusDown":
       return { gameState: putCyrusDownWherever(gameState), wasApplied: true };
+
+    case "doTaskStep":
+      return { gameState: completeTaskStep(gameState, Number(requestedInteraction.targetIdentifier)), wasApplied: true };
+
+    case "escapeContainment":
+      return { gameState: pressEscapeFromContainment(gameState), wasApplied: true };
 
     case "sootheCyrus":
     case "changeDiaper":
@@ -573,11 +645,21 @@ export function advanceHeldInteraction(gameState: GameState, elapsedMilliseconds
       parentStatus: { ...gameState.parentStatus, heldInteraction: { ...heldInteraction, millisecondsHeld } },
     };
   }
-  return completeHeldInteraction(stopHoldingInteraction(gameState, "parent"), heldInteraction.action as InteractionAction);
+  return completeHeldInteraction(
+    stopHoldingInteraction(gameState, "parent"),
+    heldInteraction.action as InteractionAction,
+    heldInteraction.targetIdentifier,
+  );
 }
 
-function completeHeldInteraction(gameState: GameState, completedAction: InteractionAction): GameState {
+function completeHeldInteraction(
+  gameState: GameState,
+  completedAction: InteractionAction,
+  targetIdentifier: string | null,
+): GameState {
   switch (completedAction) {
+    case "doTaskStep":
+      return completeTaskStep(gameState, Number(targetIdentifier));
     case "sootheCyrus":
       return addRecentHappening(
         changeParentMorale(

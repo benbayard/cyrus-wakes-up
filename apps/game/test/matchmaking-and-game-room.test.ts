@@ -232,3 +232,26 @@ describe("abilities and holds through the game room", () => {
     expect(calmSnapshot.gameState.recentHappenings.at(-1)?.description).toContain("calm");
   });
 });
+
+describe("tickets and power-ups through the game room", () => {
+  it("deals the first task ticket after Cyrus wakes, and lets the parent use a power-up", async () => {
+    const { parentRoomPhone, cyrusRoomPhone, changeRoomGameState } = await startMatchInGameRoom();
+    await changeRoomGameState((gameState) => {
+      const awakeState = advanceGameClock(gameState, gameTuning.tidyUpRushDurationInMilliseconds);
+      return {
+        ...awakeState,
+        millisecondsUntilNextTicket: 200,
+        parentMorale: 50,
+        parentStatus: { ...awakeState.parentStatus, powerUpSlots: [{ powerUpType: "fancyCoffee", quantity: 1 }, null, null] },
+      };
+    });
+    await cyrusRoomPhone.waitForMessage("gameRoomSnapshot", (snapshot) => snapshot.gameState.taskTickets.length === 1);
+
+    parentRoomPhone.send({ type: "usePowerUp", slotIndex: 0 });
+    const afterCoffee = await parentRoomPhone.waitForMessage(
+      "gameRoomSnapshot",
+      (snapshot) => snapshot.gameState.parentStatus.powerUpSlots[0] === null,
+    );
+    expect(afterCoffee.gameState.parentMorale).toBeGreaterThan(65);
+  });
+});

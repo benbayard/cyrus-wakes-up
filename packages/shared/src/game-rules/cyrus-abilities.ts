@@ -1,4 +1,5 @@
 import { addRecentHappening, type CyrusAbility, type CyrusStatus, type GameState } from "./game-state.ts";
+import { pressEscapeFromContainment } from "./power-ups.ts";
 import { changeParentMorale, recordBooBoo } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
 
@@ -52,13 +53,16 @@ function describeWhyAbilityIsUnavailable(gameState: GameState, ability: CyrusAbi
       if (cyrusStatus.isBeingCarried) {
         return "Being held";
       }
+      if (cyrusStatus.containment) {
+        return "Stuck";
+      }
       if (cyrusStatus.gremlinRoarMillisecondsRemaining > 0 || cyrusStatus.gremlinSpeedBurstMillisecondsRemaining > 0) {
         return "Already a gremlin";
       }
       break;
     case "wriggle":
-      // Wriggling out of the crib, playpen or high chair arrives with those power-ups (milestone 5b).
-      return "Nothing to escape";
+      // Wriggling is how he mashes his way out of the playpen.
+      return cyrusStatus.containment?.containmentKind === "playpen" ? null : "Nothing to escape";
   }
   if (cyrusStatus.abilityCooldownMillisecondsRemaining[ability] > 0) {
     return "Recharging";
@@ -157,7 +161,7 @@ export function activateCyrusAbility(
         wasUsed: true,
       };
     case "wriggle":
-      return { gameState, wasUsed: false };
+      return { gameState: pressEscapeFromContainment(gameState), wasUsed: true };
   }
 }
 

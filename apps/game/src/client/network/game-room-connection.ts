@@ -133,6 +133,13 @@ export function sendStopHoldingInteraction(): void {
   }
 }
 
+/** The parent pressed power-up key 1, 2 or 3 (slot index 0, 1, 2). */
+export function sendUsePowerUp(slotIndex: number): void {
+  if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
+    sendToGameRoom(activeGameRoomConnection.socket, { type: "usePowerUp", slotIndex });
+  }
+}
+
 export function sendCyrusAbility(ability: CyrusAbility): void {
   if (activeGameRoomConnection?.socket.readyState === WebSocket.OPEN) {
     sendToGameRoom(activeGameRoomConnection.socket, { type: "activateCyrusAbility", ability });

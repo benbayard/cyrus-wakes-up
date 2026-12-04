@@ -6,8 +6,9 @@ import {
   gameTuning,
   getAvailableInteractions,
   getCyrusAbilityStatuses,
+  getPowerUpSlotStatuses,
   type PlayerRole,
-  type PowerUpSlot,
+  type PowerUpSlotStatus,
   type PowerUpType,
 } from "@cyrus/shared/game-rules";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import {
   sendInteractionRequest,
   sendStartHoldingInteraction,
   sendStopHoldingInteraction,
+  sendUsePowerUp,
 } from "../network/game-room-connection.ts";
 import { liveMovementState, useGameClientStore } from "../state/game-client-store.ts";
 import "./action-buttons.css";
@@ -154,7 +156,6 @@ export function ActionBar({ myRole }: { readonly myRole: PlayerRole }) {
 
 function ContextButton({ myRole }: { readonly myRole: PlayerRole }) {
   const bestInteraction = usePolledValue(() => getBestInteractionForSlot(myRole, "contextButton"), describeInteraction);
-  const heldInteraction = useGameClientStore((state) => state.latestGameState?.parentStatus.heldInteraction ?? null);
   const isHoldingRef = useRef(false);
 
   const startPress = () => {
@@ -188,8 +189,6 @@ function ContextButton({ myRole }: { readonly myRole: PlayerRole }) {
   });
 
   const isEmergency = bestInteraction?.priority === 0;
-  const holdProgressFraction =
-    myRole === "parent" && heldInteraction ? heldInteraction.millisecondsHeld / heldInteraction.millisecondsRequired : 0;
 
   return (
     <button
@@ -205,7 +204,7 @@ function ContextButton({ myRole }: { readonly myRole: PlayerRole }) {
       onPointerUp={endPress}
       onPointerCancel={endPress}
     >
-      {holdProgressFraction > 0 && <ProgressRing fraction={holdProgressFraction} className="hold-progress-ring" />}
+      {/* Hold progress is drawn over the character in the 3D scene (ProgressBarAboveCharacter), not here. */}
       <span className="context-button-label">{bestInteraction ? bestInteraction.buttonLabel : "Nothing in reach"}</span>
       <kbd className="keyboard-hint">{contextButtonKeyboardKey.keyLabel}</kbd>
     </button>
@@ -312,34 +311,46 @@ function CyrusAbilityButtons() {
   );
 }
 
+const describePowerUpSlotStatuses = (slotStatuses: PowerUpSlotStatus[]) =>
+  slotStatuses
+    .map((slotStatus) => `${slotStatus.powerUpType}:${slotStatus.quantity}:${slotStatus.isUsableNow}:${slotStatus.hint}`)
+    .join("|");
+
 function ParentAbilityButtons() {
   const pickUpInteraction = usePolledValue(() => getBestInteractionForSlot("parent", "pickUpButton"), describeInteraction);
   const pickUpCooldownMillisecondsRemaining = useGameClientStore(
     (state) => state.latestGameState?.parentStatus.pickUpCooldownMillisecondsRemaining ?? 0,
   );
-  const powerUpSlots = useGameClientStore((state) => state.latestGameState?.parentStatus.powerUpSlots);
+  // Power-ups like locks and the pacifier depend on what's in reach, so they're checked from this phone's position.
+  const powerUpSlotStatuses = usePolledValue(() => {
+    const gameStateFromThisPhone = getGameStateFromThisPhonesPointOfView("parent");
+    return gameStateFromThisPhone ? getPowerUpSlotStatuses(gameStateFromThisPhone) : [];
+  }, describePowerUpSlotStatuses);
 
   useAbilityKeyboardKeys((positionIndex) => {
     if (positionIndex === 0) {
       pressInteraction(getBestInteractionForSlot("parent", "pickUpButton"));
+      return;
     }
-    // Slots 1–3 (power-ups) become usable in milestone 5b.
+    // Keys 1, 2, 3 are power-up slots 0, 1, 2. The server double-checks they can be used.
+    sendUsePowerUp(positionIndex - 1);
   });
 
   const powerUpSlotButtons: ReactNode[] = powerUpSlotNames.map((powerUpSlotName, slotIndex) => {
-    const powerUpSlot: PowerUpSlot | null | undefined = powerUpSlots?.[slotIndex];
-    const display = powerUpSlot ? powerUpDisplay[powerUpSlot.powerUpType] : null;
+    const slotStatus = powerUpSlotStatuses[slotIndex];
+    const display = slotStatus?.powerUpType ? powerUpDisplay[slotStatus.powerUpType] : null;
     return (
       <AbilityButton
         key={powerUpSlotName}
         positionIndex={slotIndex + 1}
         icon={display?.icon ?? "◌"}
-        label={display?.shortName ?? "Empty"}
-        isUsableNow={false}
+        // Usable: the item's name. Not usable: why not ("Find a cabinet", "Pick Cyrus up first").
+        label={display && slotStatus?.isUsableNow ? display.shortName : (slotStatus?.hint ?? "Empty")}
+        isUsableNow={slotStatus?.isUsableNow ?? false}
         cooldownFractionRemaining={0}
-        quantityBadge={powerUpSlot?.quantity}
+        quantityBadge={slotStatus?.powerUpType ? slotStatus.quantity : undefined}
         testIdentifier={powerUpSlotName}
-        onPress={() => {}}
+        onPress={() => sendUsePowerUp(slotIndex)}
       />
     );
   });

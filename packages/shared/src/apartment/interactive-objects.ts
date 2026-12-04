@@ -30,6 +30,8 @@ export interface OpenableObjectDefinition extends InteractiveObjectBase {
   readonly heightInMetres: number;
   /** A mouthable object hidden inside, reachable only while this is open. */
   readonly revealsMouthableObjectIdentifier: string | null;
+  /** Which baby-proofing power-up locks it: cabinet locks for doors and lids, latches for drawers. */
+  readonly lockedBy: "cabinetLock" | "drawerLatch";
 }
 
 /** Things sitting on a surface that Cyrus can pull down. Breakable ones shatter; others just make a mess. */
@@ -165,6 +167,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     footprint: { centre: { x: 7.6, z: 0.75 }, widthAlongX: 0.6, depthAlongZ: 0.1 },
     heightInMetres: 0.75,
     revealsMouthableObjectIdentifier: null,
+    lockedBy: "drawerLatch",
   },
   {
     objectKind: "openable",
@@ -174,6 +177,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     footprint: { centre: { x: 9.4, z: 0.75 }, widthAlongX: 0.8, depthAlongZ: 0.1 },
     heightInMetres: 0.55,
     revealsMouthableObjectIdentifier: "kitchenDishSponge",
+    lockedBy: "cabinetLock",
   },
   {
     objectKind: "mouthable",
@@ -220,6 +224,71 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     footprint: { centre: { x: 0.8, z: 7.9 }, widthAlongX: 1.4, depthAlongZ: 0.8 },
     heightInMetres: 0.9,
   },
+  // ── Task stations (milestone 5b): where the parent does the steps of a task ticket ──
+  {
+    objectKind: "station",
+    objectIdentifier: "kitchenFridge",
+    displayName: "fridge",
+    greyboxColor: "#e8eef2",
+    footprint: { centre: { x: 6.4, z: 0.4 }, widthAlongX: 0.7, depthAlongZ: 0.7 },
+    heightInMetres: 1.8,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "kitchenDishwasher",
+    displayName: "dishwasher",
+    greyboxColor: "#c7ccd1",
+    footprint: { centre: { x: 7.1, z: 0.35 }, widthAlongX: 0.6, depthAlongZ: 0.7 },
+    heightInMetres: 0.9,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "kitchenSink",
+    displayName: "sink",
+    greyboxColor: "#9fb7c9",
+    footprint: { centre: { x: 8.6, z: 0.35 }, widthAlongX: 0.8, depthAlongZ: 0.7 },
+    heightInMetres: 0.9,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "kitchenCuttingBoard",
+    displayName: "cutting board",
+    greyboxColor: "#c9a26b",
+    footprint: { centre: { x: 10.1, z: 0.35 }, widthAlongX: 0.6, depthAlongZ: 0.7 },
+    heightInMetres: 0.9,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "kitchenStove",
+    displayName: "stove",
+    greyboxColor: "#4a4f57",
+    footprint: { centre: { x: 11.5, z: 0.35 }, widthAlongX: 0.8, depthAlongZ: 0.7 },
+    heightInMetres: 0.9,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "kitchenTrashCan",
+    displayName: "trash can",
+    greyboxColor: "#6b7a5a",
+    footprint: { centre: { x: 6.4, z: 4.5 }, widthAlongX: 0.5, depthAlongZ: 0.5 },
+    heightInMetres: 0.7,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "hallwayFrontDoor",
+    displayName: "front door",
+    greyboxColor: "#8b5a3c",
+    footprint: { centre: { x: 11.8, z: 5.5 }, widthAlongX: 0.3, depthAlongZ: 0.8 },
+    heightInMetres: 2.0,
+  },
+  {
+    objectKind: "station",
+    objectIdentifier: "livingRoomWorkDesk",
+    displayName: "work desk",
+    greyboxColor: "#b08d6a",
+    footprint: { centre: { x: 0.6, z: 4.2 }, widthAlongX: 1.0, depthAlongZ: 0.6 },
+    heightInMetres: 0.75,
+  },
   {
     objectKind: "station",
     objectIdentifier: "nurseryChangingTable",
@@ -255,6 +324,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     footprint: { centre: { x: 9.2, z: 8.55 }, widthAlongX: 0.45, depthAlongZ: 0.6 },
     heightInMetres: 0.45,
     revealsMouthableObjectIdentifier: null,
+    lockedBy: "cabinetLock",
   },
   {
     objectKind: "openable",
@@ -264,6 +334,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     footprint: { centre: { x: 11.6, z: 7.2 }, widthAlongX: 0.5, depthAlongZ: 0.9 },
     heightInMetres: 0.8,
     revealsMouthableObjectIdentifier: "bathroomToothpaste",
+    lockedBy: "cabinetLock",
   },
   {
     objectKind: "mouthable",

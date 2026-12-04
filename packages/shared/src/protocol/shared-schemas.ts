@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CyrusAbility, GameState, PowerUpType } from "../game-rules/game-state.ts";
+import type { CyrusAbility, GameState, PowerUpType, TaskType } from "../game-rules/game-state.ts";
 import type { InteractionAction } from "../game-rules/interactions.ts";
 
 /**
@@ -20,7 +20,7 @@ export const floorPositionSchema = z.object({
 });
 
 export const interactiveObjectStateSchema = z.discriminatedUnion("objectKind", [
-  z.object({ objectKind: z.literal("openable"), isOpen: z.boolean() }),
+  z.object({ objectKind: z.literal("openable"), isOpen: z.boolean(), isLocked: z.boolean() }),
   z.object({ objectKind: z.literal("tippable"), tippableStatus: z.enum(["onSurface", "onFloor", "cleanedUp"]) }),
   z.object({
     objectKind: z.literal("mouthable"),
@@ -38,6 +38,14 @@ export const powerUpTypeSchema = z.enum([
   "squeakyToy",
   "fancyCoffee",
 ]) satisfies z.ZodType<PowerUpType>;
+
+export const taskTypeSchema = z.enum([
+  "loadDishwasher",
+  "chopVegetables",
+  "makeBottle",
+  "takeOutTrash",
+  "answerWorkCall",
+]) satisfies z.ZodType<TaskType>;
 
 export const powerUpSlotSchema = z.object({ powerUpType: powerUpTypeSchema, quantity: z.number().int().positive() });
 
@@ -88,6 +96,14 @@ export const gameStateSchema = z.object({
     soiledDiaperCount: z.number().int().nonnegative(),
     gremlinRoarMillisecondsRemaining: z.number().nonnegative(),
     gremlinSpeedBurstMillisecondsRemaining: z.number().nonnegative(),
+    containment: z
+      .object({
+        containmentKind: z.enum(["squeakyToy", "highChair", "playpen"]),
+        escapePressesRemaining: z.number().int().nonnegative(),
+        millisecondsRemaining: z.number().nonnegative(),
+        position: floorPositionSchema,
+      })
+      .nullable(),
   }),
   parentStatus: z.object({
     carryMillisecondsRemaining: z.number().nullable(),
@@ -104,6 +120,20 @@ export const gameStateSchema = z.object({
     powerUpSlots: z.array(powerUpSlotSchema.nullable()).readonly(),
   }),
   recentHappenings: z.array(z.object({ happeningNumber: z.number().int(), description: z.string() })).readonly(),
+  taskTickets: z
+    .array(
+      z.object({
+        ticketNumber: z.number().int().positive(),
+        taskType: taskTypeSchema,
+        completedStepCount: z.number().int().nonnegative(),
+        millisecondsRemaining: z.number().nonnegative(),
+        rewardPowerUp: powerUpTypeSchema,
+      }),
+    )
+    .readonly(),
+  nextTicketNumber: z.number().int().positive(),
+  millisecondsUntilNextTicket: z.number(),
+  randomNumberGeneratorState: z.number().int().nonnegative(),
 }) satisfies z.ZodType<GameState>;
 
 export const interactionActionSchema = z.enum([
@@ -120,4 +150,6 @@ export const interactionActionSchema = z.enum([
   "putCyrusDown",
   "sootheCyrus",
   "changeDiaper",
+  "doTaskStep",
+  "escapeContainment",
 ]) satisfies z.ZodType<InteractionAction>;

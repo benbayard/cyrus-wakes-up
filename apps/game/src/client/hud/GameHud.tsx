@@ -7,9 +7,11 @@ import {
   type PlayerRole,
   type RoundEndReason,
 } from "@cyrus/shared/game-rules";
+import { MuteToggleButton } from "../audio/GameSounds.tsx";
 import { sendRematchRequest } from "../network/game-room-connection.ts";
 import { useGameClientStore } from "../state/game-client-store.ts";
 import { ActionBar } from "./ActionBar.tsx";
+import { TicketRail } from "./TicketRail.tsx";
 
 /** One stable name per bandaid slot (one slot per boo-boo Cyrus needs to win). */
 const bandaidSlotNames = Array.from(
@@ -50,15 +52,18 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
         <div className="hud-role-badge">
           You are <strong>{myRole === "parent" ? "the Parent" : "Cyrus"}</strong> · vs {opponentNickname}
         </div>
-        <div className="hud-bandaids" role="img" aria-label={`${latestGameState.booBooCount} boo-boos`}>
-          {bandaidSlotNames.map((bandaidSlotName, bandaidIndex) => (
-            <span
-              key={bandaidSlotName}
-              className={bandaidIndex < remainingBandaids ? "hud-bandaid" : "hud-bandaid hud-bandaid-used"}
-            >
-              ✚
-            </span>
-          ))}
+        <div className="hud-top-right">
+          <div className="hud-bandaids" role="img" aria-label={`${latestGameState.booBooCount} boo-boos`}>
+            {bandaidSlotNames.map((bandaidSlotName, bandaidIndex) => (
+              <span
+                key={bandaidSlotName}
+                className={bandaidIndex < remainingBandaids ? "hud-bandaid" : "hud-bandaid hud-bandaid-used"}
+              >
+                ✚
+              </span>
+            ))}
+          </div>
+          <MuteToggleButton />
         </div>
       </div>
 
@@ -102,6 +107,7 @@ export function GameHud({ myRole, opponentNickname }: { readonly myRole: PlayerR
         </div>
       )}
 
+      {latestGameState.phase === "cyrusAwake" && <TicketRail myRole={myRole} />}
       {latestGameState.phase !== "finished" && <CyrusAlerts myRole={myRole} />}
       <RecentHappeningsFeed />
       {latestGameState.phase !== "finished" && latestGameState.phase !== "waitingForPlayers" && <ActionBar myRole={myRole} />}
@@ -150,6 +156,12 @@ function CyrusAlerts({ myRole }: { readonly myRole: PlayerRole }) {
         <div className="hud-alert hud-alert-urgent" data-testid="uh-oh-alert">
           {myRole === "parent" ? `UH-OH! Cyrus has the ${mouthedObjectName}!` : `Mmm, ${mouthedObjectName}…`}{" "}
           {(cyrusStatus.uhOhMillisecondsRemaining / 1000).toFixed(1)}s
+        </div>
+      )}
+      {cyrusStatus.containment && (
+        <div className="hud-alert" data-testid="containment-alert">
+          {describeContainment(cyrusStatus.containment.containmentKind, myRole)} (
+          {Math.ceil(cyrusStatus.containment.millisecondsRemaining / 1000)}s)
         </div>
       )}
       {cyrusStatus.isCrying && (
@@ -216,4 +228,19 @@ function RecentHappeningsFeed() {
       ))}
     </ul>
   );
+}
+
+function describeContainment(containmentKind: "squeakyToy" | "highChair" | "playpen", myRole: PlayerRole): string {
+  if (myRole === "parent") {
+    return containmentKind === "squeakyToy"
+      ? "Cyrus is busy with the squeaky toy"
+      : containmentKind === "highChair"
+        ? "Cyrus is in the high chair"
+        : "Cyrus is in the playpen";
+  }
+  return containmentKind === "squeakyToy"
+    ? "Squeak to get bored of it! (E)"
+    : containmentKind === "highChair"
+      ? "Throw the peas to escape! (E)"
+      : "Wriggle out! (3)";
 }

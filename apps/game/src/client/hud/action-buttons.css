@@ -127,8 +127,7 @@
 }
 
 /* Rings: a conic gradient masked to a ring, filled for --ring-fraction degrees. */
-.cooldown-ring,
-.hold-progress-ring {
+.cooldown-ring {
   position: absolute;
   inset: -6px;
   border-radius: 50%;
@@ -139,10 +138,6 @@
 
 .cooldown-ring {
   background: conic-gradient(rgb(255 255 255 / 0.85) var(--ring-fraction), transparent 0);
-}
-
-.hold-progress-ring {
-  background: conic-gradient(#5bd47a var(--ring-fraction), rgb(255 255 255 / 0.2) 0);
 }
 
 .quantity-badge {

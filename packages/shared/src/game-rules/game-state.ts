@@ -31,7 +31,7 @@ export interface ClutterItem {
 
 /** What's going on with each interactive object right now. Furniture with no changing state has no entry. */
 export type InteractiveObjectState =
-  | { readonly objectKind: "openable"; readonly isOpen: boolean }
+  | { readonly objectKind: "openable"; readonly isOpen: boolean; readonly isLocked: boolean }
   | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" }
   | { readonly objectKind: "mouthable"; readonly mouthableStatus: "lyingAround" | "inCyrusMouth" | "putAwaySafely" | "eaten" };
 
@@ -53,6 +53,29 @@ export type PowerUpType =
 export interface PowerUpSlot {
   readonly powerUpType: PowerUpType;
   readonly quantity: number;
+}
+
+/** The parent's household jobs, Overcooked-style (see task-tickets.ts). */
+export type TaskType = "loadDishwasher" | "chopVegetables" | "makeBottle" | "takeOutTrash" | "answerWorkCall";
+
+/** An order ticket on the rail: finish its steps before the timer runs out to earn its power-up. */
+export interface TaskTicket {
+  readonly ticketNumber: number;
+  readonly taskType: TaskType;
+  readonly completedStepCount: number;
+  readonly millisecondsRemaining: number;
+  readonly rewardPowerUp: PowerUpType;
+}
+
+/** Cyrus stuck in something until he escapes it with a little minigame. */
+export interface CyrusContainment {
+  readonly containmentKind: "squeakyToy" | "highChair" | "playpen";
+  /** Presses still needed to get free (squeak along, throw peas, wriggle). */
+  readonly escapePressesRemaining: number;
+  /** He gets free on his own after this long anyway, so nobody is stuck forever. */
+  readonly millisecondsRemaining: number;
+  /** Where the high chair or playpen stands (the squeaky toy goes wherever he is). */
+  readonly position: FloorPosition;
 }
 
 /** Something the parent is holding the button down for, filling a progress bar (soothing, changing, tasks). */
@@ -85,6 +108,8 @@ export interface CyrusStatus {
   /** Gremlin mode: first he roars (standing still), then he's fast. */
   readonly gremlinRoarMillisecondsRemaining: number;
   readonly gremlinSpeedBurstMillisecondsRemaining: number;
+  /** Set while he's busy with a squeaky toy or stuck in a high chair or playpen. */
+  readonly containment: CyrusContainment | null;
 }
 
 export interface ParentStatus {
@@ -129,18 +154,24 @@ export interface GameState {
   readonly cyrusStatus: CyrusStatus;
   readonly parentStatus: ParentStatus;
   readonly recentHappenings: readonly RecentHappening[];
+  /** Open order tickets, oldest first (at most 3). */
+  readonly taskTickets: readonly TaskTicket[];
+  readonly nextTicketNumber: number;
+  readonly millisecondsUntilNextTicket: number;
+  /** Seeded random generator state for tickets and rewards, kept in the state so rounds replay exactly. */
+  readonly randomNumberGeneratorState: number;
 }
 
 function createStartingObjectState(objectDefinition: InteractiveObjectDefinition): InteractiveObjectState | null {
   switch (objectDefinition.objectKind) {
     case "openable":
-      return { objectKind: "openable", isOpen: false };
+      return { objectKind: "openable", isOpen: false, isLocked: false };
     case "tippable":
       return { objectKind: "tippable", tippableStatus: "onSurface" };
     case "mouthable":
       return { objectKind: "mouthable", mouthableStatus: "lyingAround" };
-    case "climbable":
     case "station":
+    case "climbable":
     case "solidFurniture":
       return null;
   }
@@ -191,6 +222,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
       soiledDiaperCount: 0,
       gremlinRoarMillisecondsRemaining: 0,
       gremlinSpeedBurstMillisecondsRemaining: 0,
+      containment: null,
     },
     parentStatus: {
       carryMillisecondsRemaining: null,
@@ -200,6 +232,11 @@ export function createInitialGameState(options: { readonly randomSeed: number })
       powerUpSlots: Array.from({ length: gameTuning.parentPowerUpSlotCount }, () => null),
     },
     recentHappenings: [],
+    taskTickets: [],
+    nextTicketNumber: 1,
+    millisecondsUntilNextTicket: gameTuning.firstTaskTicketDelayInMilliseconds,
+    // Offset from the clutter seed so tickets don't repeat the clutter's random sequence.
+    randomNumberGeneratorState: (options.randomSeed ^ 0x9e3779b9) >>> 0,
   };
 }
 

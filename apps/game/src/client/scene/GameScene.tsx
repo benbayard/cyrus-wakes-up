@@ -17,14 +17,20 @@ import type { DirectionalLight, Group, Object3D } from "three";
 import { Vector3 } from "three";
 import { getCombinedMovementVector } from "../input/movement-input.ts";
 import { liveMovementState, useGameClientStore } from "../state/game-client-store.ts";
+import { ActivityAnimations } from "./ActivityAnimations.tsx";
 import { ApartmentGreybox } from "./ApartmentGreybox.tsx";
 import { FurnitureGreybox, getCyrusStandingHeight } from "./FurnitureGreybox.tsx";
 import { PlayerAvatar } from "./PlayerAvatar.tsx";
+import { ProgressBarAboveCharacter } from "./ProgressBarAboveCharacter.tsx";
 
 /** Shared empty list so the store selector returns the same value until clutter actually arrives. */
 const noClutterYet: readonly never[] = [];
 
 /** Roughly how wide each character is, for sliding along furniture. */
+/** Longest frame we simulate in full; anything longer (a tab coming back from the background) is cut short. */
+const maximumSimulatedSecondsPerFrame = 0.25;
+/** Each movement sub-step covers at most this much time (about 0.2 m at running speed). */
+const maximumSecondsPerMovementSubStep = 0.05;
 const avatarRadiusInMetres: Record<PlayerRole, number> = { parent: 0.25, cyrus: 0.28 };
 
 /** Height to draw Cyrus at: in the parent's arms, on top of furniture, or on the floor. */
@@ -52,6 +58,7 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
       <ApartmentSunlight />
       <ApartmentGreybox clutterItems={clutterItems} />
       <FurnitureGreybox />
+      <ActivityAnimations />
       <LocallyControlledPlayer myRole={myRole} />
       <InterpolatedRemotePlayer opponentRole={opponentRole} />
     </Canvas>
@@ -114,22 +121,29 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
     const movementVector = getCombinedMovementVector();
 
     if (latestGameState && canRoleMoveInCurrentPhase(myRole, latestGameState) && (movementVector.x || movementVector.y)) {
-      const metresThisFrame =
-        getMaximumMovementSpeedInMetresPerSecond(myRole, latestGameState) * Math.min(secondsSinceLastFrame, 0.1);
-      // Joystick "forward" moves north on the floor plan (negative z), matching the camera's view.
-      const requestedPosition: FloorPosition = {
-        x: liveMovementState.localPlayerPosition.x + movementVector.x * metresThisFrame,
-        z: liveMovementState.localPlayerPosition.z - movementVector.y * metresThisFrame,
-      };
+      // Slow phones (or a backgrounded tab) can deliver long frames. Rather than slowing the
+      // player down by clamping hard, cover up to a quarter-second per frame in small sub-steps,
+      // so each step stays short enough that furniture collision can't be tunnelled through.
+      const secondsToSimulate = Math.min(secondsSinceLastFrame, maximumSimulatedSecondsPerFrame);
+      const subStepCount = Math.max(1, Math.ceil(secondsToSimulate / maximumSecondsPerMovementSubStep));
+      const metresPerSubStep =
+        (getMaximumMovementSpeedInMetresPerSecond(myRole, latestGameState) * secondsToSimulate) / subStepCount;
       // Slide along furniture instead of walking through it (Cyrus can walk around on top of what he's climbed).
       const blockingFootprints = getBlockingFootprints({
         exceptClimbableIdentifier: myRole === "cyrus" ? latestGameState.cyrusStatus.climbingObjectIdentifier : null,
       });
-      liveMovementState.localPlayerPosition = pushPositionOutOfFurniture(
-        clampPositionToApartmentBounds(requestedPosition),
-        avatarRadiusInMetres[myRole],
-        blockingFootprints,
-      );
+      for (let subStepIndex = 0; subStepIndex < subStepCount; subStepIndex += 1) {
+        // Joystick "forward" moves north on the floor plan (negative z), matching the camera's view.
+        const requestedPosition: FloorPosition = {
+          x: liveMovementState.localPlayerPosition.x + movementVector.x * metresPerSubStep,
+          z: liveMovementState.localPlayerPosition.z - movementVector.y * metresPerSubStep,
+        };
+        liveMovementState.localPlayerPosition = pushPositionOutOfFurniture(
+          clampPositionToApartmentBounds(requestedPosition),
+          avatarRadiusInMetres[myRole],
+          blockingFootprints,
+        );
+      }
       liveMovementState.localPlayerHeadingInRadians = Math.atan2(-movementVector.x, movementVector.y);
     }
 
@@ -162,7 +176,12 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
     camera.lookAt(cameraLookTarget.current);
   });
 
-  return <PlayerAvatar ref={avatarGroupRef} role={myRole} />;
+  return (
+    <>
+      <PlayerAvatar ref={avatarGroupRef} role={myRole} />
+      <ProgressBarAboveCharacter role={myRole} followedAvatarRef={avatarGroupRef} />
+    </>
+  );
 }
 
 /** Draws the other player smoothly by blending between the two network samples around "now minus 100 ms". */
@@ -216,5 +235,10 @@ function InterpolatedRemotePlayer({ opponentRole }: { readonly opponentRole: Pla
     avatarGroup.rotation.y = newerSample.headingInRadians;
   });
 
-  return <PlayerAvatar ref={avatarGroupRef} role={opponentRole} />;
+  return (
+    <>
+      <PlayerAvatar ref={avatarGroupRef} role={opponentRole} />
+      <ProgressBarAboveCharacter role={opponentRole} followedAvatarRef={avatarGroupRef} />
+    </>
+  );
 }

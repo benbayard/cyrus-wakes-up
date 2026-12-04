@@ -1,5 +1,6 @@
 import {
   activateCyrusAbility,
+  activatePowerUpFromSlot,
   advanceGameClock,
   applyInteraction,
   applyReportedPosition,
@@ -40,7 +41,9 @@ export type ScriptedRoundEvent =
   | { readonly kind: "cyrusPressesAbilityButton"; readonly choiceFraction: number }
   /** The parent starts holding the button on any hold-to-fill action available, or lets go. */
   | { readonly kind: "parentStartsHolding"; readonly choiceFraction: number }
-  | { readonly kind: "parentLetsGo" };
+  | { readonly kind: "parentLetsGo" }
+  /** The parent presses power-up key 1, 2 or 3. */
+  | { readonly kind: "parentUsesPowerUp"; readonly slotIndex: number };
 
 export interface TimedScriptedRoundEvent {
   readonly happensAtMillisecondsSinceRoundStart: number;
@@ -84,6 +87,8 @@ export function applyScriptedRoundEvent(gameState: GameState, scriptedEvent: Scr
     }
     case "parentLetsGo":
       return stopHoldingInteraction(gameState, "parent");
+    case "parentUsesPowerUp":
+      return activatePowerUpFromSlot(gameState, scriptedEvent.slotIndex).gameState;
   }
 }
 
@@ -185,8 +190,14 @@ export function generateChaosBotEvents(options: {
     if (eventKindRoll < 0.96) {
       return { happensAtMillisecondsSinceRoundStart, event: { kind: "parentStartsHolding", choiceFraction: nextRandomNumber() } };
     }
-    if (eventKindRoll < 0.99) {
+    if (eventKindRoll < 0.975) {
       return { happensAtMillisecondsSinceRoundStart, event: { kind: "parentLetsGo" } };
+    }
+    if (eventKindRoll < 0.99) {
+      return {
+        happensAtMillisecondsSinceRoundStart,
+        event: { kind: "parentUsesPowerUp", slotIndex: Math.floor(nextRandomNumber() * 3) },
+      };
     }
     return { happensAtMillisecondsSinceRoundStart, event: { kind: "playerForfeits", forfeitingRole: randomRole } };
   });
