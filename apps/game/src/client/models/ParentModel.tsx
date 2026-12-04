@@ -12,8 +12,9 @@ import {
   type ParentActionPose,
 } from "./action-poses.ts";
 import { advanceStridePhase, type CharacterMotion, clampToUnitRange, easeTowards } from "./character-motion.ts";
+import { LatheBodyPart, MittenHand, TaperedLimb } from "./character-shapes.tsx";
 import { toyPalette } from "./model-palette-and-definitions.ts";
-import { getCachedGeometry, getToyMaterial, ToyBall, ToyBlock, ToyCapsule, ToyCylinder } from "./toy-primitives.tsx";
+import { getCachedGeometry, getToyMaterial, ToyBall, ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
 
 /**
  * The parent: a friendly, slightly cartoonish adult about 1.7 m tall (head top ≈ 1.67 m,
@@ -36,6 +37,50 @@ const sweaterColor = "#4f7cd6";
 const jeansColor = "#34466e";
 const shoeColor = "#ff6b6b";
 const hairColor = "#5b3a24";
+const sweaterTrimColor = "#3f67bb";
+
+/*
+ * Side profiles ([distance from centre, height] from bottom to top) for the smooth body
+ * parts; see character-shapes.tsx. Heights are from the floor (the head's from its centre).
+ */
+const parentHipsProfile = [
+  [0, 0.68],
+  [0.11, 0.69],
+  [0.165, 0.73],
+  [0.18, 0.79],
+  [0.178, 0.86],
+  [0, 0.87],
+] as const;
+const parentTorsoProfile = [
+  [0, 0.82],
+  [0.172, 0.83],
+  [0.178, 0.92],
+  [0.198, 1.06],
+  [0.208, 1.18],
+  [0.2, 1.27],
+  [0.17, 1.33],
+  [0.11, 1.37],
+  [0.055, 1.385],
+  [0, 1.39],
+] as const;
+const parentSweaterHemProfile = [
+  [0, 0.815],
+  [0.176, 0.815],
+  [0.18, 0.85],
+  [0, 0.85],
+] as const;
+const parentHeadProfile = [
+  [0, -0.135],
+  [0.05, -0.13],
+  [0.09, -0.105],
+  [0.118, -0.06],
+  [0.13, -0.01],
+  [0.134, 0.04],
+  [0.125, 0.09],
+  [0.095, 0.13],
+  [0.05, 0.152],
+  [0, 0.157],
+] as const;
 
 /** Upper part of a sphere, used as a hair cap that leaves the face uncovered once tilted back. */
 const hairCapGeometry = getCachedGeometry(
@@ -46,7 +91,7 @@ const hairCapGeometry = getCachedGeometry(
 const smileGeometry = getCachedGeometry("smileArc", () => new TorusGeometry(0.5, 0.12, 4, 10, Math.PI));
 
 const shoulderHeightInMetres = 1.33;
-const shoulderHalfWidthInMetres = 0.255;
+const shoulderHalfWidthInMetres = 0.215;
 const armHangingLengthInMetres = 0.42;
 /** How far the arms tilt forward when holding Cyrus: enough that the hands wrap around his body in front. */
 const carryingArmForwardTiltInRadians = 1.0;
@@ -207,47 +252,71 @@ export function ParentModel({
 
   return (
     <group ref={wholeBodyRef}>
-      {/* Legs: thigh from the hip, then shin and sneaker from the knee (toes pointing forward, -z). */}
+      {/* Legs: a tapered thigh from the hip, then a tapered shin and a sneaker from the knee (toes forward, -z). */}
       {[
         { hipRef: leftHipRef, kneeRef: leftKneeRef, sideSign: -1 },
         { hipRef: rightHipRef, kneeRef: rightKneeRef, sideSign: 1 },
       ].map(({ hipRef, kneeRef, sideSign }) => (
         <group key={sideSign} ref={hipRef} position={[sideSign * hipHalfWidthInMetres, hipHeightInMetres, 0]}>
-          <ToyCapsule
-            radius={0.078}
-            length={0.24}
-            position={[0, -(hipHeightInMetres - kneeHeightInMetres) / 2, 0]}
+          <TaperedLimb
+            topRadius={0.088}
+            bottomRadius={0.066}
+            length={hipHeightInMetres - kneeHeightInMetres + 0.06}
             color={jeansColor}
-            castShadow
           />
           <group ref={kneeRef} position={[0, -(hipHeightInMetres - kneeHeightInMetres), 0]}>
-            <ToyCapsule radius={0.072} length={0.26} position={[0, -0.18, 0]} color={jeansColor} castShadow />
+            <TaperedLimb topRadius={0.066} bottomRadius={0.05} length={kneeHeightInMetres - 0.06} color={jeansColor} />
+            {/* Sneaker: a rounded upper on a white sole, longer at the toe than the heel. */}
             <ToyBlock
-              size={[0.12, 0.08, 0.26]}
-              cornerRadius={0.035}
-              position={[0, -(kneeHeightInMetres - 0.04), -0.04]}
+              size={[0.105, 0.07, 0.25]}
+              cornerRadius={0.034}
+              position={[0, -(kneeHeightInMetres - 0.05), -0.05]}
               color={shoeColor}
               castShadow
+            />
+            <ToyBlock
+              size={[0.112, 0.024, 0.262]}
+              cornerRadius={0.01}
+              position={[0, -(kneeHeightInMetres - 0.012), -0.05]}
+              color={toyPalette.white}
             />
           </group>
         </group>
       ))}
-      <ToyBlock size={[0.38, 0.18, 0.24]} cornerRadius={0.07} position={[0, 0.83, 0]} color={jeansColor} castShadow />
+      {/* Jeans from the hips up to the waist: one rounded shape, so the legs grow out of it. */}
+      <LatheBodyPart shapeName="parentHips" profile={parentHipsProfile} color={jeansColor} depthScale={0.68} />
 
       <group ref={upperBodyRef}>
-        <ToyBlock size={[0.44, 0.52, 0.26]} cornerRadius={0.11} position={[0, 1.11, 0]} color={sweaterColor} castShadow />
-        {/* A white collar so the head doesn't merge into the sweater from above. */}
-        <ToyCylinder radius={0.085} height={0.04} position={[0, 1.37, 0]} color={toyPalette.white} />
-        <ToyCylinder radius={0.05} height={0.1} position={[0, 1.41, 0]} color={toyPalette.skin} />
+        {/* The sweater: waist, chest and sloping shoulders in one piece, up to the neck. */}
+        <LatheBodyPart shapeName="parentTorso" profile={parentTorsoProfile} color={sweaterColor} depthScale={0.62} />
+        {/* A ribbed hem where the sweater meets the jeans. */}
+        <LatheBodyPart
+          shapeName="parentSweaterHem"
+          profile={parentSweaterHemProfile}
+          color={sweaterTrimColor}
+          depthScale={0.66}
+          castShadow={false}
+        />
+        <ToyCylinder radius={0.048} height={0.1} position={[0, 1.42, 0]} color={toyPalette.skin} />
 
         <group ref={headRef} position={[0, 1.53, 0]}>
-          <ToyBall radius={0.135} color={toyPalette.skin} castShadow />
+          {/* A head with a jaw and a crown, not a ball. */}
+          <LatheBodyPart shapeName="parentHead" profile={parentHeadProfile} color={toyPalette.skin} />
+          {[-1, 1].map((sideSign) => (
+            <ToyBall
+              key={sideSign}
+              radius={0.03}
+              stretch={[0.45, 1, 0.75]}
+              position={[sideSign * 0.132, 0, 0.01]}
+              color={toyPalette.skin}
+            />
+          ))}
           <mesh
             geometry={hairCapGeometry}
             material={getToyMaterial({ color: hairColor, roughness: 0.9 })}
-            position={[0, 0.012, 0.012]}
+            position={[0, 0.03, 0.014]}
             rotation={[0.55, 0, 0]}
-            scale={0.29}
+            scale={0.3}
           />
           {/* Face on the -z side. */}
           {[-0.047, 0.047].map((sideOffset) => (
@@ -287,19 +356,18 @@ export function ParentModel({
         </group>
 
         {[
-          { armPivotRef: leftArmPivotRef, sideSign: -1 },
-          { armPivotRef: rightArmPivotRef, sideSign: 1 },
+          { armPivotRef: leftArmPivotRef, sideSign: -1 as const },
+          { armPivotRef: rightArmPivotRef, sideSign: 1 as const },
         ].map(({ armPivotRef, sideSign }) => (
           <group key={sideSign} ref={armPivotRef} position={[sideSign * shoulderHalfWidthInMetres, shoulderHeightInMetres, 0]}>
-            <ToyBall radius={0.07} position={[0, -0.02, 0]} color={sweaterColor} />
-            <ToyCapsule
-              radius={0.055}
-              length={armHangingLengthInMetres - 0.11}
-              position={[0, -armHangingLengthInMetres / 2, 0]}
-              color={sweaterColor}
-              castShadow
+            {/* One tapered sleeve from shoulder to wrist; its rounded top tucks into the sweater's shoulder. */}
+            <TaperedLimb topRadius={0.06} bottomRadius={0.045} length={armHangingLengthInMetres} color={sweaterColor} />
+            <MittenHand
+              size={0.05}
+              position={[0, -armHangingLengthInMetres - 0.035, 0]}
+              color={toyPalette.skin}
+              thumbSide={sideSign === 1 ? -1 : 1}
             />
-            <ToyBall radius={0.058} position={[0, -armHangingLengthInMetres - 0.02, 0]} color={toyPalette.skin} />
           </group>
         ))}
       </group>

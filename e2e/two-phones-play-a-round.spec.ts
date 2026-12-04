@@ -63,6 +63,9 @@ async function walkTo(phonePage: Page, destination: { x: number; z: number }, cl
 }
 
 test("two phones get matched, see each other move, and the parent tidies up", async ({ browser }) => {
+  // Finding a mess, carrying it across the apartment and putting it away takes a while on the
+  // software renderer the tests use, so this test gets more than the default minute.
+  test.setTimeout(90_000);
   const parentPhone = await openPhone(browser, "iPhone 15", "Parent bot", "Parent");
   const cyrusPhone = await openPhone(browser, "Pixel 7", "Cyrus bot", "Cyrus");
 

@@ -13,6 +13,7 @@ import {
 } from "./action-poses.ts";
 import { buildBlockLetterPieces } from "./block-letters.ts";
 import { advanceStridePhase, type CharacterMotion, clampToUnitRange, easeTowards } from "./character-motion.ts";
+import { LatheBodyPart, MittenHand, TaperedLimb } from "./character-shapes.tsx";
 import { toyPalette } from "./model-palette-and-definitions.ts";
 import {
   buildMergedColouredGeometry,
@@ -21,7 +22,6 @@ import {
   MergedColouredMesh,
   ToyBall,
   ToyBlock,
-  ToyCapsule,
   ToyCylinder,
 } from "./toy-primitives.tsx";
 
@@ -46,6 +46,42 @@ import {
 const onesieColor = "#ff7a3d";
 const onesieTrimColor = "#ffd23f";
 const babyHairColor = "#8a5a35";
+
+/*
+ * Side profiles ([distance from centre, height] from bottom to top) for his smooth body
+ * parts (see character-shapes.tsx). The body's are relative to the torso pivot (his bottom),
+ * the head's to the head's centre.
+ */
+const cyrusBodyProfile = [
+  [0, -0.135],
+  [0.09, -0.13],
+  [0.145, -0.1],
+  [0.168, -0.045],
+  [0.165, 0.02],
+  [0.155, 0.08],
+  [0.14, 0.14],
+  [0.12, 0.19],
+  [0.09, 0.225],
+  [0.05, 0.248],
+  [0, 0.252],
+] as const;
+const cyrusCollarProfile = [
+  [0, 0.222],
+  [0.093, 0.222],
+  [0.082, 0.245],
+  [0, 0.245],
+] as const;
+const cyrusHeadProfile = [
+  [0, -0.125],
+  [0.06, -0.12],
+  [0.105, -0.09],
+  [0.132, -0.04],
+  [0.138, 0.01],
+  [0.134, 0.06],
+  [0.115, 0.105],
+  [0.075, 0.135],
+  [0, 0.148],
+] as const;
 
 const babySmileGeometry = getCachedGeometry("babySmileArc", () => new TorusGeometry(0.5, 0.16, 4, 10, Math.PI));
 
@@ -264,43 +300,57 @@ export function CyrusModel({
         { legPivotRef: rightLegPivotRef, kneeRef: rightKneeRef, sideSign: 1 },
       ].map(({ legPivotRef, kneeRef, sideSign }) => (
         <group key={sideSign} ref={legPivotRef} position={[sideSign * 0.085, 0.065, -0.06]} rotation={[0, sideSign * -0.3, 0]}>
-          <ToyCapsule
-            radius={0.058}
-            length={0.05}
-            position={[0, 0, -thighLengthInMetres / 2]}
+          {/* Chubby tapered thigh and shin (limbs hang along -y, so turned to point forward along -z). */}
+          <TaperedLimb
+            topRadius={0.064}
+            bottomRadius={0.056}
+            length={thighLengthInMetres + 0.05}
             rotation={[Math.PI / 2, 0, 0]}
             color={onesieColor}
-            castShadow
           />
           <group ref={kneeRef} position={[0, 0, -thighLengthInMetres]}>
-            <ToyCapsule
-              radius={0.056}
-              length={0.05}
-              position={[0, 0, -0.04]}
+            <TaperedLimb
+              topRadius={0.056}
+              bottomRadius={0.048}
+              length={0.09}
               rotation={[Math.PI / 2, 0, 0]}
               color={onesieColor}
-              castShadow
             />
-            <ToyBall radius={0.055} stretch={[1, 1.05, 1.3]} position={[0, 0.01, -0.095]} color={toyPalette.white} />
+            {/* A sock-covered foot, toes up. */}
+            <ToyBall radius={0.05} stretch={[1, 1.1, 1.35]} position={[0, 0.012, -0.1]} color={toyPalette.white} />
           </group>
         </group>
       ))}
 
       {/* Everything above the legs tips forward around his bottom when he crawls. Positions are relative to that pivot. */}
       <group ref={torsoPivotRef} position={[torsoPivotX, torsoPivotY, torsoPivotZ]}>
-        {/* Round nappy bottom and tummy: two overlapping balls make the classic baby pear shape. */}
-        <ToyBall radius={0.165} stretch={[1.1, 0.85, 1.05]} position={[0, 0, -0.01]} color={onesieColor} castShadow />
-        <ToyBall radius={0.135} stretch={[1, 1.05, 0.95]} position={[0, 0.13, -0.025]} color={onesieColor} castShadow />
-        <MergedColouredMesh geometry={tummyNumberOneGeometry} position={[0, 0.12, -0.14]} />
-        <ToyCylinder radius={0.075} height={0.03} position={[0, 0.235, -0.02]} color={onesieTrimColor} />
+        {/* One pear-shaped onesie: a wide nappy bottom, round tummy, little shoulders, up to the neck. */}
+        <LatheBodyPart
+          shapeName="cyrusBody"
+          profile={cyrusBodyProfile}
+          color={onesieColor}
+          depthScale={0.9}
+          position={[0, 0, -0.015]}
+        />
+        <MergedColouredMesh geometry={tummyNumberOneGeometry} position={[0, 0.12, -0.15]} />
+        {/* Yellow trim round the neck of the onesie. */}
+        <LatheBodyPart
+          shapeName="cyrusCollar"
+          profile={cyrusCollarProfile}
+          color={onesieTrimColor}
+          depthScale={0.9}
+          position={[0, 0, -0.015]}
+          castShadow={false}
+        />
 
         {[
-          { armPivotRef: leftArmPivotRef, sideSign: -1 },
-          { armPivotRef: rightArmPivotRef, sideSign: 1 },
+          { armPivotRef: leftArmPivotRef, sideSign: -1 as const },
+          { armPivotRef: rightArmPivotRef, sideSign: 1 as const },
         ].map(({ armPivotRef, sideSign }) => (
           <group key={sideSign} ref={armPivotRef} position={[sideSign * 0.135, 0.19, -0.03]} rotation={[0.9, 0, sideSign * 0.35]}>
-            <ToyCapsule radius={0.045} length={0.09} position={[0, -0.08, 0]} color={onesieColor} />
-            <ToyBall radius={0.046} position={[0, -0.16, 0]} color={toyPalette.babySkin} />
+            {/* A short chubby sleeve and a mitten hand. */}
+            <TaperedLimb topRadius={0.05} bottomRadius={0.042} length={0.13} color={onesieColor} />
+            <MittenHand size={0.038} position={[0, -0.155, 0]} color={toyPalette.babySkin} thumbSide={sideSign === 1 ? -1 : 1} />
           </group>
         ))}
 
@@ -321,7 +371,8 @@ export function CyrusModel({
           </group>
         )}
         <group ref={headRef} position={[0, 0.29, -0.03]}>
-          <ToyBall radius={0.135} color={toyPalette.babySkin} castShadow />
+          {/* A big round baby head: full cheeks low down, a soft crown, a small chin. */}
+          <LatheBodyPart shapeName="cyrusHead" profile={cyrusHeadProfile} color={toyPalette.babySkin} />
           {[-1, 1].map((sideSign) => (
             <ToyBall
               key={sideSign}
