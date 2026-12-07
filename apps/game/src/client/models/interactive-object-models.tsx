@@ -10,6 +10,7 @@ import { CoffeeTableModel } from "./CoffeeTableModel.tsx";
 import { CouchModel } from "./CouchModel.tsx";
 import { CribModel } from "./CribModel.tsx";
 import { FrontDoorModel } from "./FrontDoorModel.tsx";
+import { InteriorDoorModel } from "./InteriorDoorModel.tsx";
 import { KitchenCounterModel } from "./KitchenCounterModel.tsx";
 import {
   CuttingBoardStationModel,
@@ -240,6 +241,8 @@ export function InteractiveObjectLocalModel(props: {
         />
       );
     }
+    case "door":
+      return <InteriorDoorModel door={objectDefinition} isOpen={visualState.isOpen} />;
     case "solidFurniture":
     case "station": {
       const StaticFurnitureModel = staticFurnitureModelsByIdentifier[objectIdentifier];

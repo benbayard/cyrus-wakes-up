@@ -456,6 +456,9 @@ export interface ActionButtonView {
 const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>> = {
   openObject: "door",
   closeObject: "door",
+  openDoor: "door",
+  closeDoor: "door",
+  pushDoorOpen: "door",
   pullObjectDown: "alert",
   cleanUpObject: "broom",
   climbOnto: "climb",
@@ -1036,6 +1039,9 @@ export function describeInteractionHighlights(
     switch (interaction.action) {
       case "openObject":
       case "closeObject":
+      case "openDoor":
+      case "closeDoor":
+      case "pushDoorOpen":
       case "pullObjectDown":
       case "cleanUpObject":
       case "climbOnto":

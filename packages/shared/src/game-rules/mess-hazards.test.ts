@@ -18,8 +18,8 @@ import {
  * the parent has to scoop him up (or clear the mess) before the slip meter fills.
  */
 
-const laundrySpot = { x: 3.6, z: 4.4 };
-const besideTheLaundry = { x: 3.6, z: 4.7 };
+const laundrySpot = { x: 3.4, z: 3.6 };
+const besideTheLaundry = { x: 3.4, z: 3.9 };
 const farAway = { x: 10, z: 8 };
 
 function createAwakeStateWithLaundryOnTheFloor(positions: { parent: FloorPosition; cyrus: FloorPosition }): GameState {

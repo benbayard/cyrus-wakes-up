@@ -15,6 +15,10 @@ const customChromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_
 export default defineConfig({
   testDir: ".",
   timeout: 60_000,
+  // One test at a time: each test drives two phones, each drawing a 3D scene with the
+  // software renderer (no GPU on test machines). Two tests at once means four scenes
+  // fighting for the CPU, which slows walking to a crawl and makes timings flaky.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {

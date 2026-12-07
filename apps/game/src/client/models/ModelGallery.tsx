@@ -60,6 +60,7 @@ function describeInteractiveObjectEntry(objectDefinition: InteractiveObjectDefin
         renderModel: (stateIndex) => draw({ isCyrusClimbingOnIt: stateIndex === 1 }),
       };
     case "openable":
+    case "door":
       return {
         entryName,
         groupName: "Interactive objects",

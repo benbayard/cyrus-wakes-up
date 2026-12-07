@@ -3,27 +3,23 @@ import { toyPalette } from "./model-palette-and-definitions.ts";
 import { buildMergedColouredGeometry, type ColouredPieceDescription, MergedColouredMesh, ToyBlock } from "./toy-primitives.tsx";
 
 /**
- * The apartment itself: floors, walls, low interior wall stubs with door frames, and
- * windows. None of it affects gameplay (the rules only know the outer bounds and the
- * furniture footprints), so it's all baked into two merged meshes (floors, walls) plus
- * three window panes: a handful of draw calls for the whole building.
+ * The apartment's shell: floors, outer walls and windows, baked into two merged meshes
+ * (floors, walls) plus three window panes: a handful of draw calls for the whole building.
+ * The walls between rooms are drawn separately (InteriorWallsModel), because they fade
+ * when they're in the camera's way, and the doors are interactive objects, drawn with the
+ * furniture.
  *
  * Camera rules this has to respect:
  * - The follow cameras sit south of the player (often outside the south wall) looking
  *   north, so the south wall stays a 0.25 m "dollhouse cutaway" baseboard.
- * - Interior walls are only 0.45 m stubs at the room edges plus thin 0.9 m door posts,
- *   leaving wide openings on the natural walking routes; you can see over them from both
- *   cameras, and there are no collisions with them, so they mustn't sit where people walk.
+ * - Outer and interior walls are a cut-down 1.2 m, dollhouse-style, so the cameras see
+ *   over them into the next room.
  */
 
 const { minimumCorner: apartmentMinimumCorner, maximumCorner: apartmentMaximumCorner } = apartmentOuterBounds;
 const outerWallHeightInMetres = 1.2;
 const outerWallThicknessInMetres = 0.15;
 const cutawayWallHeightInMetres = 0.25;
-const interiorStubHeightInMetres = 0.45;
-const interiorStubThicknessInMetres = 0.1;
-const doorFramePostSizeInMetres = 0.08;
-const doorFramePostHeightInMetres = 0.9;
 const wallColor = "#f6efe6";
 const trimColor = "#ffffff";
 
@@ -41,10 +37,9 @@ interface RoomFloorStyle {
   readonly groutColor?: string;
 }
 
-/** Wood in the living room and hallway, tiles in the kitchen and bathroom, soft carpet in the nursery. */
+/** Wood in the living room, tiles in the kitchen and bathroom, soft carpet in the nursery. */
 const floorStylesByRoom: Readonly<Record<ApartmentRoomArea["roomIdentifier"], RoomFloorStyle>> = {
   livingRoom: { pattern: "planksAlongX", colors: ["#e0b98a", "#d6ad7c", "#e8c597"], patternSizeInMetres: 0.25 },
-  hallway: { pattern: "planksAlongX", colors: ["#c39566", "#b98a5e", "#cb9f70"], patternSizeInMetres: 0.2 },
   kitchen: { pattern: "checkerTiles", colors: ["#fdfaf3", "#cfe6dc"], patternSizeInMetres: 0.5, groutColor: "#b9c4bf" },
   bathroom: { pattern: "checkerTiles", colors: ["#ffffff", "#bfe6f2"], patternSizeInMetres: 0.33, groutColor: "#a9c2ca" },
   nursery: { pattern: "carpet", colors: ["#efcde3", "#f7e1ef"], patternSizeInMetres: 0.6 },
@@ -178,7 +173,6 @@ const allFloorsGeometry = buildMergedColouredGeometry(apartmentRoomAreas.flatMap
 const wallPaintByRoom: Readonly<Record<ApartmentRoomArea["roomIdentifier"], string>> = {
   livingRoom: "#fde3cf",
   kitchen: "#dff3ea",
-  hallway: "#f3ead8",
   nursery: "#ebe0fb",
   bathroom: "#d9eef7",
 };
@@ -199,37 +193,6 @@ function boxBetween(options: {
     color: options.color,
   };
 }
-
-/** Interior wall stubs, by the line they sit on. Gaps between them are the doorways. */
-const interiorWallStubs: readonly {
-  readonly alongAxis: "x" | "z";
-  readonly fixedCoordinate: number;
-  readonly from: number;
-  readonly to: number;
-}[] = [
-  // Living room | kitchen (open plan): short stubs at each end.
-  { alongAxis: "z", fixedCoordinate: 6, from: 0, to: 0.9 },
-  { alongAxis: "z", fixedCoordinate: 6, from: 4.1, to: 5 },
-  // Living room & kitchen | hallway.
-  { alongAxis: "x", fixedCoordinate: 5, from: 0, to: 1.3 },
-  { alongAxis: "x", fixedCoordinate: 5, from: 4.6, to: 7.6 },
-  { alongAxis: "x", fixedCoordinate: 5, from: 10.2, to: 12 },
-  // Hallway | nursery & bathroom.
-  { alongAxis: "x", fixedCoordinate: 6, from: 0, to: 1.8 },
-  { alongAxis: "x", fixedCoordinate: 6, from: 4.6, to: 7.8 },
-  { alongAxis: "x", fixedCoordinate: 6, from: 10.4, to: 12 },
-  // Nursery | bathroom.
-  { alongAxis: "z", fixedCoordinate: 7, from: 6, to: 6.8 },
-  { alongAxis: "z", fixedCoordinate: 7, from: 8.2, to: 9 },
-];
-
-/** Doorways marked with a white post on each side, so the openings read as doors. */
-const framedDoorways: readonly { readonly zLine: number; readonly fromX: number; readonly toX: number }[] = [
-  { zLine: 5, fromX: 1.3, toX: 4.6 },
-  { zLine: 5, fromX: 7.6, toX: 10.2 },
-  { zLine: 6, fromX: 1.8, toX: 4.6 },
-  { zLine: 6, fromX: 7.8, toX: 10.4 },
-];
 
 /** Windows on the outer walls, as rectangles on the wall's inside face. */
 interface WallWindow {
@@ -478,77 +441,6 @@ const allWallsGeometry = (() => {
           fromZ: maxZ,
           toZ: maxZ + thickness,
           color: paint,
-        }),
-      );
-    }
-  }
-
-  const halfStubThickness = interiorStubThicknessInMetres / 2;
-  for (const wallStub of interiorWallStubs) {
-    const stubColor = "#f1e6d6";
-    if (wallStub.alongAxis === "x") {
-      wallPieces.push(
-        boxBetween({
-          fromX: wallStub.from,
-          toX: wallStub.to,
-          fromY: 0,
-          toY: interiorStubHeightInMetres,
-          fromZ: wallStub.fixedCoordinate - halfStubThickness,
-          toZ: wallStub.fixedCoordinate + halfStubThickness,
-          color: stubColor,
-        }),
-      );
-      wallPieces.push(
-        boxBetween({
-          fromX: wallStub.from,
-          toX: wallStub.to,
-          fromY: interiorStubHeightInMetres,
-          toY: interiorStubHeightInMetres + 0.025,
-          fromZ: wallStub.fixedCoordinate - halfStubThickness - 0.01,
-          toZ: wallStub.fixedCoordinate + halfStubThickness + 0.01,
-          color: trimColor,
-        }),
-      );
-    } else {
-      wallPieces.push(
-        boxBetween({
-          fromX: wallStub.fixedCoordinate - halfStubThickness,
-          toX: wallStub.fixedCoordinate + halfStubThickness,
-          fromY: 0,
-          toY: interiorStubHeightInMetres,
-          fromZ: wallStub.from,
-          toZ: wallStub.to,
-          color: stubColor,
-        }),
-      );
-      wallPieces.push(
-        boxBetween({
-          fromX: wallStub.fixedCoordinate - halfStubThickness - 0.01,
-          toX: wallStub.fixedCoordinate + halfStubThickness + 0.01,
-          fromY: interiorStubHeightInMetres,
-          toY: interiorStubHeightInMetres + 0.025,
-          fromZ: wallStub.from,
-          toZ: wallStub.to,
-          color: trimColor,
-        }),
-      );
-    }
-  }
-
-  // Door frames are just two posts, with no lintel: a beam across the doorway at 1.2 m cut
-  // straight through the low follow camera's view of the next room.
-  const halfPost = doorFramePostSizeInMetres / 2;
-  for (const doorway of framedDoorways) {
-    for (const postX of [doorway.fromX + halfPost, doorway.toX - halfPost]) {
-      wallPieces.push(
-        boxBetween({
-          fromX: postX - halfPost,
-          toX: postX + halfPost,
-          fromY: 0,
-          toY: doorFramePostHeightInMetres,
-          fromZ: doorway.zLine - halfPost,
-          toZ: doorway.zLine + halfPost,
-          color: trimColor,
         }),
       );
     }

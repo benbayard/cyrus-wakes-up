@@ -1,26 +1,19 @@
-import { getLooseItemDefinition } from "@cyrus/shared/apartment";
 import { ApartmentShellModel } from "./ApartmentShellModel.tsx";
 import { BakedStaticModel } from "./BakedStaticModel.tsx";
 import { BirthdayBalloonBunchesModel, BirthdayBannerAndCakeModel } from "./BirthdayDecorationsModel.tsx";
 import { DogBowlModel } from "./ClutterModels.tsx";
+import { InteriorWallsModel } from "./InteriorWallsModel.tsx";
 import { LivingRoomRugModel } from "./LivingRoomRugModel.tsx";
 import { requireTippableDefinition } from "./model-palette-and-definitions.ts";
 import { NightLightSideTableModel } from "./NightLightModel.tsx";
 
 /**
  * Everything in the apartment that isn't gameplay: the building, the rug, party
- * decorations, the side table the night light stands on and the dog's water bowl next
- * to the spilled kibble. Static, so it never re-renders during a round.
+ * decorations, the side table the night light stands on and the dog's water bowl. Static, so it never re-renders during a round.
  */
 const nightLightDefinition = requireTippableDefinition("nurseryNightLight");
-/** The water bowl sits beside where the spilled dog kibble starts each round. */
-const dogKibbleStartingSpot = (() => {
-  const startsOut = getLooseItemDefinition("kitchenDogKibble")?.startsOut;
-  if (startsOut?.where !== "onFloor") {
-    throw new Error('Room dressing expects "kitchenDogKibble" to start on the floor in the shared loose-items list');
-  }
-  return startsOut.position;
-})();
+/** The dog's water bowl, tucked in the kitchen's south-east corner (the spilled kibble lands somewhere new each round). */
+const dogWaterBowlSpot = { x: 11.55, z: 4.6 };
 
 export function RoomDressingModel() {
   return (
@@ -33,11 +26,13 @@ export function RoomDressingModel() {
         <group position={[nightLightDefinition.position.x, 0, nightLightDefinition.position.z]}>
           <NightLightSideTableModel />
         </group>
-        <group position={[dogKibbleStartingSpot.x + 0.4, 0, dogKibbleStartingSpot.z + 0.35]}>
+        <group position={[dogWaterBowlSpot.x, 0, dogWaterBowlSpot.z]}>
           <DogBowlModel contents="water" />
         </group>
       </BakedStaticModel>
       <BirthdayBalloonBunchesModel />
+      {/* Not baked: each wall between rooms fades on its own when it's in the camera's way. */}
+      <InteriorWallsModel />
     </group>
   );
 }

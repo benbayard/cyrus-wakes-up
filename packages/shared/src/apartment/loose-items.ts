@@ -1,5 +1,3 @@
-import type { FloorPosition } from "./index.ts";
-
 /**
  * Loose items: everything small that ends up on the floor. Crayons, socks, laundry,
  * dishes, blocks…
@@ -54,10 +52,12 @@ export interface LooseItemDefinition {
   /** Mouthable items are the dangerous ones: Cyrus can grab them and try to eat them. */
   readonly cyrusCanPutItInHisMouth: boolean;
   /**
-   * Where it is when the round starts. Items that start put away (the sponge in the sink
-   * cabinet) only become a danger once Cyrus opens their home and takes them out.
+   * Where it is when the round starts. Items on the floor are scattered to a random spot
+   * each round, well away from their home (see starting-clutter-spots.ts). Items that start
+   * put away (the sponge in the sink cabinet) only become a danger once Cyrus opens their
+   * home and takes them out.
    */
-  readonly startsOut: { readonly where: "onFloor"; readonly position: FloorPosition } | { readonly where: "putAway" };
+  readonly startsOut: { readonly where: "onFloor" } | { readonly where: "putAway" };
   /**
    * Random clutter only appears in some rounds (a seeded pick, so rounds still replay
    * exactly). Items that aren't random are in every round.
@@ -74,7 +74,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "crayon",
     homeIdentifier: "nurseryToyBox",
     cyrusCanPutItInHisMouth: true,
-    startsOut: { where: "onFloor", position: { x: 3.4, z: 4.3 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: false,
     greyboxColor: "#d63a3a",
   },
@@ -83,7 +83,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "sock",
     homeIdentifier: "nurseryLaundryHamper",
     cyrusCanPutItInHisMouth: true,
-    startsOut: { where: "onFloor", position: { x: 7.5, z: 5.5 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: false,
     greyboxColor: "#f0f0f0",
   },
@@ -92,7 +92,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "dog kibble",
     homeIdentifier: "kitchenTrashCan",
     cyrusCanPutItInHisMouth: true,
-    startsOut: { where: "onFloor", position: { x: 11.2, z: 4.3 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: false,
     greyboxColor: "#8a5a2a",
   },
@@ -121,7 +121,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "toys",
     homeIdentifier: "nurseryToyBox",
     cyrusCanPutItInHisMouth: false,
-    startsOut: { where: "onFloor", position: { x: 2, z: 3.2 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#e07a5f",
   },
@@ -130,7 +130,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "laundry",
     homeIdentifier: "nurseryLaundryHamper",
     cyrusCanPutItInHisMouth: false,
-    startsOut: { where: "onFloor", position: { x: 1.2, z: 1.6 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#9bb7d4",
   },
@@ -139,7 +139,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "crayon box",
     homeIdentifier: "livingRoomBookshelf",
     cyrusCanPutItInHisMouth: false,
-    startsOut: { where: "onFloor", position: { x: 3.6, z: 1.6 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#f2c14e",
   },
@@ -148,7 +148,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "dishes",
     homeIdentifier: "kitchenSink",
     cyrusCanPutItInHisMouth: false,
-    startsOut: { where: "onFloor", position: { x: 8.6, z: 1.3 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#dfe7ec",
   },
@@ -157,7 +157,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "shoes",
     homeIdentifier: "hallwayFrontDoor",
     cyrusCanPutItInHisMouth: false,
-    startsOut: { where: "onFloor", position: { x: 6, z: 5.5 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#6b4f3a",
   },
@@ -166,7 +166,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "blocks",
     homeIdentifier: "nurseryToyBox",
     cyrusCanPutItInHisMouth: true,
-    startsOut: { where: "onFloor", position: { x: 4, z: 7.5 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#5fa8d3",
   },
@@ -175,7 +175,7 @@ export const looseItemDefinitions: readonly LooseItemDefinition[] = [
     displayName: "toilet paper",
     homeIdentifier: "bathroomVanityCabinet",
     cyrusCanPutItInHisMouth: true,
-    startsOut: { where: "onFloor", position: { x: 9, z: 8 } },
+    startsOut: { where: "onFloor" },
     isRandomClutter: true,
     greyboxColor: "#f7f3ea",
   },

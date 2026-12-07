@@ -2,12 +2,12 @@ import {
   apartmentOuterBounds,
   clampPositionToApartmentBounds,
   type FloorPosition,
-  getBlockingFootprints,
   pushPositionOutOfFurniture,
 } from "@cyrus/shared/apartment";
 import {
   canRoleMoveInCurrentPhase,
   type GameState,
+  getBlockingFootprintsInGameState,
   getMaximumMovementSpeedInMetresPerSecond,
   type PlayerRole,
 } from "@cyrus/shared/game-rules";
@@ -131,8 +131,9 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
       const subStepCount = Math.max(1, Math.ceil(secondsToSimulate / maximumSecondsPerMovementSubStep));
       const metresPerSubStep =
         (getMaximumMovementSpeedInMetresPerSecond(myRole, latestGameState) * secondsToSimulate) / subStepCount;
-      // Slide along furniture instead of walking through it (Cyrus can walk around on top of what he's climbed).
-      const blockingFootprints = getBlockingFootprints({
+      // Slide along walls, shut doors and furniture instead of walking through them (Cyrus can walk
+      // around on top of what he's climbed).
+      const blockingFootprints = getBlockingFootprintsInGameState(latestGameState, {
         exceptClimbableIdentifier: myRole === "cyrus" ? latestGameState.cyrusStatus.climbingObjectIdentifier : null,
       });
       for (let subStepIndex = 0; subStepIndex < subStepCount; subStepIndex += 1) {

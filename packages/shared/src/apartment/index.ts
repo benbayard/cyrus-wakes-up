@@ -13,7 +13,7 @@ export interface FloorPosition {
 }
 
 export interface ApartmentRoomArea {
-  readonly roomIdentifier: "livingRoom" | "kitchen" | "bathroom" | "nursery" | "hallway";
+  readonly roomIdentifier: "livingRoom" | "kitchen" | "bathroom" | "nursery";
   readonly displayName: string;
   /** Inclusive rectangle on the floor plane. */
   readonly minimumCorner: FloorPosition;
@@ -23,7 +23,7 @@ export interface ApartmentRoomArea {
 }
 
 /**
- * Five rooms laid out on a 12 m × 9 m footprint. Small on purpose: the parent should be
+ * Four rooms laid out on a 12 m × 9 m footprint (no hallway: doors lead straight from room to room). Small on purpose: the parent should be
  * able to cross the whole apartment in about 5 seconds at normal speed (see the plan).
  */
 export const apartmentRoomAreas: readonly ApartmentRoomArea[] = [
@@ -42,23 +42,16 @@ export const apartmentRoomAreas: readonly ApartmentRoomArea[] = [
     greyboxFloorColor: "#c9d6df",
   },
   {
-    roomIdentifier: "hallway",
-    displayName: "Hallway",
-    minimumCorner: { x: 0, z: 5 },
-    maximumCorner: { x: 12, z: 6 },
-    greyboxFloorColor: "#bdb6aa",
-  },
-  {
     roomIdentifier: "nursery",
     displayName: "Nursery",
-    minimumCorner: { x: 0, z: 6 },
+    minimumCorner: { x: 0, z: 5 },
     maximumCorner: { x: 7, z: 9 },
     greyboxFloorColor: "#e7cfe0",
   },
   {
     roomIdentifier: "bathroom",
     displayName: "Bathroom",
-    minimumCorner: { x: 7, z: 6 },
+    minimumCorner: { x: 7, z: 5 },
     maximumCorner: { x: 12, z: 9 },
     greyboxFloorColor: "#cfe9e3",
   },
@@ -89,4 +82,6 @@ export function distanceBetweenFloorPositions(firstPosition: FloorPosition, seco
 }
 
 export * from "./interactive-objects.ts";
+export * from "./interior-walls.ts";
 export * from "./loose-items.ts";
+export * from "./starting-clutter-spots.ts";

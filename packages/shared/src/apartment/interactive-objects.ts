@@ -57,6 +57,24 @@ export interface StationObjectDefinition extends InteractiveObjectBase {
   readonly heightInMetres: number;
 }
 
+/**
+ * A door between two rooms. Its footprint is the doorway: the gap in the interior wall that
+ * the door fills when it's shut, and that blocks everyone while it is. The parent opens or
+ * shuts it with one press; Cyrus can't reach the handle, so he has to push and push.
+ */
+export interface DoorObjectDefinition extends InteractiveObjectBase {
+  readonly objectKind: "door";
+  readonly footprint: FloorFootprint;
+  /** Full-size doors, taller than the cut-down walls (the client fades them when they're in your camera's way). */
+  readonly heightInMetres: number;
+  /** Which end of the doorway the hinges are on (west/east for doors in an east–west wall, north/south otherwise). */
+  readonly hingeEnd: "west" | "east" | "north" | "south";
+  /** Which way it swings open, into the room on that side. */
+  readonly swingsTowards: "north" | "south" | "east" | "west";
+  /** Shut when the round starts (the nursery doors: Cyrus is napping). */
+  readonly startsClosed: boolean;
+}
+
 /** Furniture that's just in the way: you can't walk through it, but it does nothing (yet). */
 export interface SolidFurnitureDefinition extends InteractiveObjectBase {
   readonly objectKind: "solidFurniture";
@@ -69,9 +87,23 @@ export type InteractiveObjectDefinition =
   | TippableObjectDefinition
   | ClimbableObjectDefinition
   | StationObjectDefinition
+  | DoorObjectDefinition
   | SolidFurnitureDefinition;
 
 export type InteractiveObjectKind = InteractiveObjectDefinition["objectKind"];
+
+/** Interior walls (see interior-walls.ts) are this thick, and so are the doors that fill their doorways. */
+export const interiorWallThicknessInMetres = 0.1;
+/**
+ * Interior walls are as tall as the outer walls (a dollhouse cut-down height, so the
+ * cameras see over them into the next room). The 3D client fades any wall standing
+ * between your camera and you.
+ */
+export const interiorWallHeightInMetres = 1.2;
+/** Doors are full size, a little taller than the parent, like the front door. */
+export const interiorDoorHeightInMetres = 2.0;
+/** Wide enough for the parent to walk through without snagging the frame, narrow enough to read as a door. */
+export const doorwayWidthInMetres = 1.3;
 
 /** Helper so each entry below is checked against its own kind's shape. */
 function defineObjects<const ObjectList extends readonly InteractiveObjectDefinition[]>(objectList: ObjectList): ObjectList {
@@ -168,9 +200,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     breaksWhenItFalls: false,
   },
 
-  // ── Hallway (x 0–12, z 5–6) ─────────────────────────────────────────────────
-
-  // ── Nursery (x 0–7, z 6–9) ──────────────────────────────────────────────────
+  // ── Nursery (x 0–7, z 5–9) ──────────────────────────────────────────────────
   {
     objectKind: "solidFurniture",
     objectIdentifier: "nurseryCrib",
@@ -233,7 +263,8 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     objectIdentifier: "hallwayFrontDoor",
     displayName: "front door",
     greyboxColor: "#8b5a3c",
-    footprint: { centre: { x: 11.8, z: 5.5 }, widthAlongX: 0.3, depthAlongZ: 0.8 },
+    // In the kitchen's east wall (the apartment has no hallway).
+    footprint: { centre: { x: 11.8, z: 2.6 }, widthAlongX: 0.3, depthAlongZ: 0.8 },
     heightInMetres: 2.0,
   },
   {
@@ -278,7 +309,7 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     breaksWhenItFalls: true,
   },
 
-  // ── Bathroom (x 7–12, z 6–9) ────────────────────────────────────────────────
+  // ── Bathroom (x 7–12, z 5–9) ────────────────────────────────────────────────
   {
     objectKind: "openable",
     objectIdentifier: "bathroomToiletLid",
@@ -296,6 +327,47 @@ const interactiveObjectDefinitionsWithExactValues = defineObjects([
     footprint: { centre: { x: 11.6, z: 7.2 }, widthAlongX: 0.5, depthAlongZ: 0.9 },
     heightInMetres: 0.8,
     lockedBy: "cabinetLock",
+  },
+  // ── Doors between the rooms (the living room and kitchen are open plan, so no door there) ──
+  // Each footprint is the doorway in an interior wall (see interior-walls.ts): 1.3 m wide,
+  // as thick as the wall. Doors swing into the nursery and bathroom.
+  {
+    objectKind: "door",
+    objectIdentifier: "nurseryDoor",
+    displayName: "nursery door",
+    greyboxColor: "#f3d9e8",
+    // Between the living room and the nursery.
+    footprint: { centre: { x: 3.2, z: 5 }, widthAlongX: doorwayWidthInMetres, depthAlongZ: interiorWallThicknessInMetres },
+    heightInMetres: interiorDoorHeightInMetres,
+    hingeEnd: "west",
+    swingsTowards: "south",
+    // Shut while he naps, like any parent would; he wakes up having to push his way out.
+    startsClosed: true,
+  },
+  {
+    objectKind: "door",
+    objectIdentifier: "bathroomDoor",
+    displayName: "bathroom door",
+    greyboxColor: "#d4ecf2",
+    // Between the kitchen and the bathroom.
+    footprint: { centre: { x: 9, z: 5 }, widthAlongX: doorwayWidthInMetres, depthAlongZ: interiorWallThicknessInMetres },
+    heightInMetres: interiorDoorHeightInMetres,
+    hingeEnd: "east",
+    swingsTowards: "south",
+    startsClosed: false,
+  },
+  {
+    objectKind: "door",
+    objectIdentifier: "nurseryBathroomDoor",
+    displayName: "door to the bathroom",
+    greyboxColor: "#d4ecf2",
+    // Between the nursery and the bathroom.
+    footprint: { centre: { x: 7, z: 7.2 }, widthAlongX: interiorWallThicknessInMetres, depthAlongZ: doorwayWidthInMetres },
+    heightInMetres: interiorDoorHeightInMetres,
+    hingeEnd: "south",
+    swingsTowards: "east",
+    // The nursery's back way out: also shut for the nap, or the shut nursery door would mean nothing.
+    startsClosed: true,
   },
 ] as const);
 
@@ -325,19 +397,6 @@ export function distanceFromPositionToFootprint(position: FloorPosition, footpri
   const outsideAlongX = Math.max(0, Math.abs(position.x - footprint.centre.x) - footprint.widthAlongX / 2);
   const outsideAlongZ = Math.max(0, Math.abs(position.z - footprint.centre.z) - footprint.depthAlongZ / 2);
   return Math.hypot(outsideAlongX, outsideAlongZ);
-}
-
-/** Footprints you can't walk through: solid furniture, stations, counters and climbables (unless you're standing on that one). */
-export function getBlockingFootprints(options: { readonly exceptClimbableIdentifier: string | null }): FloorFootprint[] {
-  return interactiveObjectDefinitions.flatMap((objectDefinition) => {
-    if (objectDefinition.objectKind === "solidFurniture" || objectDefinition.objectKind === "station") {
-      return [objectDefinition.footprint];
-    }
-    if (objectDefinition.objectKind === "climbable" && objectDefinition.objectIdentifier !== options.exceptClimbableIdentifier) {
-      return [objectDefinition.footprint];
-    }
-    return [];
-  });
 }
 
 /**

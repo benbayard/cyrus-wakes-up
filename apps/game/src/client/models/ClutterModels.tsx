@@ -225,7 +225,7 @@ export function DogBowlModel({ contents }: { readonly contents: "kibble" | "wate
   );
 }
 
-/** A pair of grown-up sneakers kicked off in the hallway, one fallen on its side. */
+/** A pair of grown-up sneakers kicked off by the door, one fallen on its side. */
 function Sneaker({ shoeColor }: { readonly shoeColor: string }) {
   return (
     <group>

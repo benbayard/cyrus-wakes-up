@@ -2,7 +2,7 @@ import { toyPalette } from "./model-palette-and-definitions.ts";
 import { ToyBall, ToyCapsule, ToyCylinder } from "./toy-primitives.tsx";
 
 /**
- * A lost striped sock in the hallway (mouthable): an L-shaped tube about 0.2 m long,
+ * A lost striped sock (mouthable): an L-shaped tube about 0.2 m long,
  * white with blue stripes and a red heel and toe so it stands out on the wooden floor.
  */
 export function SockModel() {

@@ -20,7 +20,10 @@ async function closeThisTestsPhones() {
 
 async function openPhone(browser: Browser, deviceName: "iPhone 15" | "Pixel 7", nickname: string, roleLabel: string) {
   const { defaultBrowserType: _ignoredBrowserType, ...deviceSettings } = devices[deviceName];
-  const phoneContext = await browser.newContext({ ...deviceSettings });
+  // Same screen size and touch as the real phone, but drawn at 1 pixel per CSS pixel: the
+  // GPU-less test machine renders 3D in software, and a 3x-density screen is nine times the
+  // pixels, slowing both phones to a frame or two a second.
+  const phoneContext = await browser.newContext({ ...deviceSettings, deviceScaleFactor: 1 });
   phoneContextsOpenInThisTest.push(phoneContext);
   const phonePage = await phoneContext.newPage();
   await phonePage.goto("/");
@@ -56,16 +59,21 @@ async function tapReadyOnRoleIntro(phonePage: Page) {
 /** Walks a phone's player to a spot (steering happens inside the page; see the test driver). */
 async function walkTo(phonePage: Page, destination: { x: number; z: number }, closeEnoughInMetres = 0.4) {
   const hasArrived = await phonePage.evaluate(
-    ([target, closeEnough]) => window.__cyrusTestDriver!.walkTo(target, closeEnough, 25_000),
+    // Generous: walks go room to room through doorways (opening shut doors on the way), and
+    // the test machine draws only a few frames a second.
+    ([target, closeEnough]) => window.__cyrusTestDriver!.walkTo(target, closeEnough, 45_000),
     [destination, closeEnoughInMetres] as const,
   );
-  expect(hasArrived, `walking to ${JSON.stringify(destination)}`).toBe(true);
+  // On failure, say where the player got stuck: a shut door or a wall corner shows up straight away.
+  const stuckAt = hasArrived ? null : await phonePage.evaluate(() => window.__cyrusTestDriver!.getLocalPlayerPosition());
+  expect(hasArrived, `walking to ${JSON.stringify(destination)}, got stuck at ${JSON.stringify(stuckAt)}`).toBe(true);
 }
 
 test("two phones get matched, see each other move, and the parent tidies up", async ({ browser }) => {
-  // Finding a mess, carrying it across the apartment and putting it away takes a while on the
-  // software renderer the tests use, so this test gets more than the default minute.
-  test.setTimeout(90_000);
+  // Finding a mess, carrying it across the apartment (clutter starts well away from its home)
+  // and putting it away takes a while on the software renderer the tests use, so this test
+  // gets more than the default minute.
+  test.setTimeout(180_000);
   const parentPhone = await openPhone(browser, "iPhone 15", "Parent bot", "Parent");
   const cyrusPhone = await openPhone(browser, "Pixel 7", "Cyrus bot", "Cyrus");
 
@@ -159,6 +167,9 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
 
   // Cyrus's ability buttons are there (greyed out) while he naps, and light up once he's awake.
   await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "tidyUpRush", { timeout: 15_000 });
+  // Like any parent, wait outside the nursery during the nap (its door is shut), so the walk to
+  // a crying Cyrus is short and his crying doesn't drain all of the parent's sanity first.
+  await walkTo(parentPhone, { x: 3.2, z: 4.4 }, 0.4);
   await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Napping");
   await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "cyrusAwake", { timeout: 45_000 });
   await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Cry");

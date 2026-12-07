@@ -2,12 +2,12 @@ import {
   clampPositionToApartmentBounds,
   type FloorFootprint,
   type FloorPosition,
-  getBlockingFootprints,
   getInteractiveObjectDefinition,
   getLooseItemDefinition,
   getLooseItemHomeDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
+import { getBlockingFootprintsInGameState } from "./doors-and-climbing.ts";
 import { addRecentHappening, type GameState, type LooseItemState, type LooseItemWhereabouts } from "./game-state.ts";
 import { changeParentSanity, recordBooBoo } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
@@ -70,10 +70,8 @@ function setLooseItemWhereabouts(
 }
 
 /** A spot on open floor near `position`, so dropped and dumped items never end up inside furniture. */
-function findOpenFloorNear(position: FloorPosition): FloorPosition {
-  return clampPositionToApartmentBounds(
-    pushPositionOutOfFurniture(position, 0.15, getBlockingFootprints({ exceptClimbableIdentifier: null })),
-  );
+function findOpenFloorNear(gameState: GameState, position: FloorPosition): FloorPosition {
+  return clampPositionToApartmentBounds(pushPositionOutOfFurniture(position, 0.15, getBlockingFootprintsInGameState(gameState)));
 }
 
 // ── The parent ────────────────────────────────────────────────────────────────
@@ -106,7 +104,7 @@ export function dropCarriedLooseItem(gameState: GameState): GameState {
   return {
     ...setLooseItemWhereabouts(gameState, carriedLooseItemIdentifier, {
       kind: "onFloor",
-      position: findOpenFloorNear(gameState.playerPositions.parent),
+      position: findOpenFloorNear(gameState, gameState.playerPositions.parent),
     }),
     parentStatus: { ...gameState.parentStatus, carriedLooseItemIdentifier: null },
   };
@@ -188,7 +186,7 @@ export function dropLooseItemCyrusIsCarrying(gameState: GameState): GameState {
   return {
     ...setLooseItemWhereabouts(gameState, itemInCyrusHands.looseItemIdentifier, {
       kind: "onFloor",
-      position: findOpenFloorNear(gameState.playerPositions.cyrus),
+      position: findOpenFloorNear(gameState, gameState.playerPositions.cyrus),
     }),
     cyrusStatus: { ...gameState.cyrusStatus, itemInCyrusHands: null },
   };

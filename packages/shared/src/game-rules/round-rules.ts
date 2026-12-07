@@ -1,10 +1,10 @@
 import {
   clampPositionToApartmentBounds,
-  getBlockingFootprints,
   getInteractiveObjectDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
 import { advanceCyrusAbilityTimers, getCyrusSpeedMultiplierFromAbilities, isCyrusRoaring } from "./cyrus-abilities.ts";
+import { advanceDoItAgainCooldowns, getBlockingFootprintsInGameState } from "./doors-and-climbing.ts";
 import {
   addRecentHappening,
   countMessItemsOnTheFloor,
@@ -149,6 +149,9 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
     return updatedState;
   }
 
+  // Furniture he's just got off, or a mess he's just slid in, can't be done again for a while.
+  updatedState = advanceDoItAgainCooldowns(updatedState, elapsedMilliseconds);
+
   // The wobble meter: standing on furniture fills it; full means a tumble.
   if (updatedState.cyrusStatus.climbingObjectIdentifier !== null) {
     const wobbleMeterFraction =
@@ -191,11 +194,7 @@ export function putCyrusDownWherever(gameState: GameState): GameState {
     ...gameState,
     playerPositions: {
       ...gameState.playerPositions,
-      cyrus: pushPositionOutOfFurniture(
-        gameState.playerPositions.parent,
-        0.25,
-        getBlockingFootprints({ exceptClimbableIdentifier: null }),
-      ),
+      cyrus: pushPositionOutOfFurniture(gameState.playerPositions.parent, 0.25, getBlockingFootprintsInGameState(gameState)),
     },
     cyrusStatus: { ...gameState.cyrusStatus, isBeingCarried: false },
     parentStatus: {

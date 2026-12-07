@@ -55,6 +55,19 @@ export const gameTuning = {
   brokenMessSlipMeterFillDurationInMilliseconds: 3_000,
   /** Standing on furniture fills the wobble meter in this long; a full meter means he falls (boo-boo). */
   wobbleMeterFillDurationInMilliseconds: 4_000,
+  /**
+   * After climbing a piece of furniture or sliding about in a mess, Cyrus has to wait this
+   * long before doing that same thing again (counted from when he's off it, however that
+   * happened), so he can't hop up and down the couch or keep diving into the same dishes.
+   * Other furniture and other messes are still fair game.
+   */
+  cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds: 20_000,
+
+  /**
+   * Doors: the parent opens or shuts one with a single press. Cyrus can't reach the
+   * handle, so he has to push a shut door this many times to get it open.
+   */
+  cyrusPushesToOpenADoor: 8,
 
   /** "Pick up Cyrus" is a parent ability: how long they can hold him, and the wait before they can again. */
   parentMaximumCarryDurationInMilliseconds: 8_000,

@@ -1,6 +1,7 @@
 import {
   distanceBetweenFloorPositions,
   distanceFromPositionToFootprint,
+  type FloorFootprint,
   type FloorPosition,
   getInteractiveObjectDefinition,
   getLooseItemDefinition,
@@ -8,6 +9,15 @@ import {
   interactiveObjectDefinitions,
   looseItemHomeDefinitions,
 } from "../apartment/index.ts";
+import {
+  applyDoorAction,
+  canReachWithoutGoingThroughWalls,
+  climbCooldownKey,
+  findDoorInteractions,
+  getDoItAgainCooldownRemaining,
+  slipCooldownKey,
+  startDoItAgainCooldown,
+} from "./doors-and-climbing.ts";
 import {
   addRecentHappening,
   type GameState,
@@ -50,6 +60,7 @@ export type InteractionAction =
   | "carryOffLooseItem"
   | "dropLooseItemAsCyrus"
   | "slideInMess"
+  | "pushDoorOpen"
   // Parent
   | "closeObject"
   | "cleanUpObject"
@@ -60,6 +71,8 @@ export type InteractionAction =
   | "pickUpCyrus"
   | "rescueCyrusOffFurniture"
   | "putCyrusDown"
+  | "openDoor"
+  | "closeDoor"
   // Parent, hold-to-fill
   | "sootheCyrus"
   | "changeDiaper"
@@ -174,7 +187,13 @@ function findObjectInteractionsInReach(
 
       case "climbable": {
         const distanceInMetres = distanceFromPositionToFootprint(playerPosition, objectDefinition.footprint);
-        if (role === "cyrus" && distanceInMetres <= reach && gameState.cyrusStatus.climbingObjectIdentifier === null) {
+        if (
+          role === "cyrus" &&
+          distanceInMetres <= reach &&
+          gameState.cyrusStatus.climbingObjectIdentifier === null &&
+          // Just got off this one? He has to find something else to climb for a while.
+          getDoItAgainCooldownRemaining(gameState, climbCooldownKey(objectDefinition.objectIdentifier)) <= 0
+        ) {
           availableInteractions.push({
             action: "climbOnto",
             targetIdentifier: objectDefinition.objectIdentifier,
@@ -187,6 +206,8 @@ function findObjectInteractionsInReach(
       }
 
       case "solidFurniture":
+      // Doors work even with your hands full, so they're found separately (see findDoorInteractions).
+      case "door":
         break;
     }
   }
@@ -306,7 +327,8 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
   }
   for (const mess of listMessesOnTheFloor(gameState)) {
     const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, mess.position);
-    if (distanceInMetres <= reach) {
+    // Just slid about in this one? Not again for a while.
+    if (distanceInMetres <= reach && getDoItAgainCooldownRemaining(gameState, slipCooldownKey(mess.messKey)) <= 0) {
       availableInteractions.push({
         action: "slideInMess",
         targetIdentifier: mess.messKey,
@@ -469,6 +491,83 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
 }
 
 /**
+ * What an interaction reaches for, so it can be checked against the walls: a spot or a
+ * footprint, or null for things that reach for nothing (dropping what you hold, escaping a
+ * high chair, putting Cyrus down).
+ */
+function describeWhatAnInteractionReachesFor(
+  gameState: GameState,
+  interactionCandidate: InteractionCandidate,
+): { readonly target: FloorPosition | FloorFootprint; readonly exceptDoorIdentifier?: string } | null {
+  const { action, targetIdentifier } = interactionCandidate;
+  const objectTarget = (objectIdentifier: string | null | undefined) => {
+    const objectDefinition = objectIdentifier ? getInteractiveObjectDefinition(objectIdentifier) : undefined;
+    if (!objectDefinition) {
+      return null;
+    }
+    return { target: "footprint" in objectDefinition ? objectDefinition.footprint : objectDefinition.position };
+  };
+  const looseItemOnFloorTarget = (looseItemIdentifier: string | null) => {
+    const looseItem = gameState.looseItems.find((candidate) => candidate.looseItemIdentifier === looseItemIdentifier);
+    return looseItem?.whereabouts.kind === "onFloor" ? { target: looseItem.whereabouts.position } : null;
+  };
+  const homeOfLooseItemTarget = (looseItemIdentifier: string | null) =>
+    objectTarget(looseItemIdentifier ? getLooseItemDefinition(looseItemIdentifier)?.homeIdentifier : null);
+  const cyrusTarget = () => {
+    const { cyrusStatus, playerPositions } = gameState;
+    if (cyrusStatus.isBeingCarried) {
+      return null;
+    }
+    // Up on the furniture, he's reachable from anywhere around it.
+    return cyrusStatus.climbingObjectIdentifier
+      ? objectTarget(cyrusStatus.climbingObjectIdentifier)
+      : { target: playerPositions.cyrus };
+  };
+
+  switch (action) {
+    case "openObject":
+    case "closeObject":
+    case "pullObjectDown":
+    case "cleanUpObject":
+    case "climbOnto":
+      return objectTarget(targetIdentifier);
+    case "openDoor":
+    case "closeDoor":
+    case "pushDoorOpen": {
+      const doorTarget = objectTarget(targetIdentifier);
+      return doorTarget && targetIdentifier ? { ...doorTarget, exceptDoorIdentifier: targetIdentifier } : null;
+    }
+    case "grabLooseItem":
+    case "pickUpLooseItem":
+      return looseItemOnFloorTarget(targetIdentifier);
+    case "carryOffLooseItem":
+    case "putLooseItemAway":
+      return homeOfLooseItemTarget(targetIdentifier);
+    case "slideInMess": {
+      const mess = listMessesOnTheFloor(gameState).find((candidate) => candidate.messKey === targetIdentifier);
+      return mess ? { target: mess.position } : null;
+    }
+    case "doTaskStep": {
+      const ticket = gameState.taskTickets.find((taskTicket) => String(taskTicket.ticketNumber) === targetIdentifier);
+      const nextStep = ticket ? getNextStepOfTicket(ticket) : undefined;
+      return objectTarget(nextStep?.stationIdentifier);
+    }
+    case "changeDiaper":
+      return objectTarget("nurseryChangingTable");
+    case "sootheCyrus":
+    case "takeLooseItemFromCyrus":
+    case "pickUpCyrus":
+    case "rescueCyrusOffFurniture":
+      return cyrusTarget();
+    case "dropLooseItemAsCyrus":
+    case "dropCarriedLooseItem":
+    case "putCyrusDown":
+    case "escapeContainment":
+      return null;
+  }
+}
+
+/**
  * Everything `role` can do right now, best first. The client shows the first one on the
  * context button; the server accepts a request only if it's in this list.
  */
@@ -505,6 +604,12 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
     availableInteractions = [
       ...findObjectInteractionsInReach(gameState, "cyrus", gameState.playerPositions.cyrus),
       ...findCyrusLooseItemInteractions(gameState),
+      // Up on the furniture he can't reach a door.
+      ...(cyrusStatus.climbingObjectIdentifier === null
+        ? findDoorInteractions(gameState, "cyrus").map(
+            (doorInteraction): InteractionCandidate => ({ ...doorInteraction, priority: ordinaryPriority }),
+          )
+        : []),
     ];
   } else {
     if (phase !== "tidyUpRush" && phase !== "cyrusAwake") {
@@ -519,10 +624,34 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
           ...findObjectInteractionsInReach(gameState, "parent", gameState.playerPositions.parent),
           ...(phase === "cyrusAwake" ? findTaskStepInteractions(gameState) : []),
         ];
-    availableInteractions = [...interactionsWithCyrus, ...findParentLooseItemInteractions(gameState), ...objectInteractions];
+    // Doors open with an elbow, so they work with your hands full. They rank below chores and
+    // picking things up, so walking through a doorway never steals the button from those.
+    const doorInteractions = findDoorInteractions(gameState, "parent").map(
+      (doorInteraction): InteractionCandidate => ({ ...doorInteraction, priority: ordinaryPriority + 0.75 }),
+    );
+    availableInteractions = [
+      ...interactionsWithCyrus,
+      ...findParentLooseItemInteractions(gameState),
+      ...objectInteractions,
+      ...doorInteractions,
+    ];
   }
 
+  const reachingPlayerPosition = gameState.playerPositions[role];
   return availableInteractions
+    .filter((interactionCandidate) => {
+      // In reach isn't enough: the reach mustn't go through a wall or a shut door.
+      const reachTarget = describeWhatAnInteractionReachesFor(gameState, interactionCandidate);
+      return (
+        reachTarget === null ||
+        canReachWithoutGoingThroughWalls(
+          gameState,
+          reachingPlayerPosition,
+          reachTarget.target,
+          reachTarget.exceptDoorIdentifier === undefined ? {} : { exceptDoorIdentifier: reachTarget.exceptDoorIdentifier },
+        )
+      );
+    })
     .map(
       (interactionCandidate): AvailableInteraction => ({
         ...interactionCandidate,
@@ -632,7 +761,16 @@ export function applyInteraction(
       return { gameState: dropLooseItemCyrusIsCarrying(gameState), wasApplied: true };
 
     case "slideInMess":
-      return { gameState: startSlidingInMess(gameState, targetIdentifier), wasApplied: true };
+      // Held at full while he's in it; it counts down once he's out (see advanceDoItAgainCooldowns).
+      return {
+        gameState: startDoItAgainCooldown(startSlidingInMess(gameState, targetIdentifier), slipCooldownKey(targetIdentifier)),
+        wasApplied: true,
+      };
+
+    case "openDoor":
+    case "closeDoor":
+    case "pushDoorOpen":
+      return { gameState: applyDoorAction(gameState, requestedInteraction.action, targetIdentifier), wasApplied: true };
 
     case "climbOnto": {
       const objectDefinition = getInteractiveObjectDefinition(targetIdentifier);
@@ -644,7 +782,16 @@ export function applyInteraction(
           {
             ...gameState,
             playerPositions: { ...gameState.playerPositions, cyrus: objectDefinition.footprint.centre },
-            cyrusStatus: { ...gameState.cyrusStatus, climbingObjectIdentifier: targetIdentifier, wobbleMeterFraction: 0 },
+            cyrusStatus: {
+              ...gameState.cyrusStatus,
+              climbingObjectIdentifier: targetIdentifier,
+              wobbleMeterFraction: 0,
+              // Held at full while he's up there; it counts down once he's off (see advanceDoItAgainCooldowns).
+              doItAgainCooldownMillisecondsByTarget: {
+                ...gameState.cyrusStatus.doItAgainCooldownMillisecondsByTarget,
+                [climbCooldownKey(targetIdentifier)]: gameTuning.cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds,
+              },
+            },
           },
           `Cyrus climbed onto the ${targetName}!`,
         ),

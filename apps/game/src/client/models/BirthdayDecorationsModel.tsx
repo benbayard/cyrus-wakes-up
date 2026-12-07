@@ -20,7 +20,7 @@ import {
  *
  * - A bunting banner spelling HAPPY 1ST BIRTHDAY CYRUS above the north wall, one block
  *   letter per pennant, tilted back so the high follow cameras see the letters face-on-ish.
- * - Two balloon bunches in the corners by the hallway, gently swaying; one has a big
+ * - Two balloon bunches in the living room's south corners, gently swaying; one has a big
  *   gold "1" foil balloon.
  * - A two-tier cake with a single candle on the coffee table.
  */

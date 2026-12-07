@@ -1,14 +1,22 @@
 import type { FloorPosition } from "@cyrus/shared/apartment";
 import {
   apartmentOuterBounds,
-  getBlockingFootprints,
+  type FloorFootprint,
   getInteractiveObjectDefinition,
   getLooseItemDefinition,
   isPositionInsideFootprint,
+  planWalkingRoute,
 } from "@cyrus/shared/apartment";
-import { type AvailableInteraction, type GameState, getNextStepOfTicket } from "@cyrus/shared/game-rules";
+import {
+  type AvailableInteraction,
+  canReachWithoutGoingThroughWalls,
+  type GameState,
+  getBlockingFootprintsInGameState,
+  getNextStepOfTicket,
+} from "@cyrus/shared/game-rules";
 import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/this-phone-state.ts";
 import { movementInput } from "./input/movement-input.ts";
+import { sendInteractionRequest } from "./network/game-room-connection.ts";
 import { type ClientScreen, liveMovementState, useGameClientStore } from "./state/game-client-store.ts";
 
 /**
@@ -36,8 +44,10 @@ export interface CyrusTestDriver {
   getCarriedItemHomeStandingSpot(): FloorPosition | null;
   /**
    * Steers this phone's player to a spot with the virtual stick, running inside the page so it
-   * reacts every 30 ms instead of waiting on a test-runner round trip. Resolves true when it
-   * got within `closeEnoughInMetres`, false if it gave up after `timeoutInMilliseconds`.
+   * reacts every 30 ms instead of waiting on a test-runner round trip. It goes room to room
+   * through the doorways, opening any shut door on the way (one press for the parent, pushing
+   * until it gives for Cyrus). Resolves true when it got within `closeEnoughInMetres`, false
+   * if it gave up after `timeoutInMilliseconds`.
    */
   walkTo(destination: FloorPosition, closeEnoughInMetres: number, timeoutInMilliseconds: number): Promise<boolean>;
   /** Hold the virtual stick at (x, y) in -1…1 until `releaseStick` is called. */
@@ -82,12 +92,10 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
       if (!oldestTicket || station?.objectKind !== "station") {
         return null;
       }
-      // Every station has open floor on its south side, so stand just in front of that edge.
-      const standingSpot = {
-        x: station.footprint.centre.x,
-        z: station.footprint.centre.z + station.footprint.depthAlongZ / 2 + 0.45,
-      };
-      return { ticketNumber: oldestTicket.ticketNumber, completedStepCount: oldestTicket.completedStepCount, standingSpot };
+      const standingSpot = findStandingSpotBeside(station.footprint);
+      return standingSpot
+        ? { ticketNumber: oldestTicket.ticketNumber, completedStepCount: oldestTicket.completedStepCount, standingSpot }
+        : null;
     },
     getCarriedItemHomeStandingSpot: () => {
       const carriedLooseItemIdentifier =
@@ -99,62 +107,97 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
       if (!homeObject || !("footprint" in homeObject)) {
         return null;
       }
-      // Homes stand against different walls, so try all four sides and keep the open one nearest the player.
-      const { centre, widthAlongX, depthAlongZ } = homeObject.footprint;
-      const gapInMetres = 0.45;
-      const blockingFootprints = getBlockingFootprints({ exceptClimbableIdentifier: null });
-      const playerPosition = liveMovementState.localPlayerPosition;
-      const openSpots = [
-        { x: centre.x, z: centre.z + depthAlongZ / 2 + gapInMetres },
-        { x: centre.x, z: centre.z - depthAlongZ / 2 - gapInMetres },
-        { x: centre.x + widthAlongX / 2 + gapInMetres, z: centre.z },
-        { x: centre.x - widthAlongX / 2 - gapInMetres, z: centre.z },
-      ].filter(
-        (candidateSpot) =>
-          candidateSpot.x > apartmentOuterBounds.minimumCorner.x + 0.25 &&
-          candidateSpot.x < apartmentOuterBounds.maximumCorner.x - 0.25 &&
-          candidateSpot.z > apartmentOuterBounds.minimumCorner.z + 0.25 &&
-          candidateSpot.z < apartmentOuterBounds.maximumCorner.z - 0.25 &&
-          !blockingFootprints.some((footprint) => isPositionInsideFootprint(candidateSpot, footprint, 0.25)),
-      );
-      openSpots.sort(
-        (firstSpot, secondSpot) =>
-          Math.hypot(firstSpot.x - playerPosition.x, firstSpot.z - playerPosition.z) -
-          Math.hypot(secondSpot.x - playerPosition.x, secondSpot.z - playerPosition.z),
-      );
-      return openSpots[0] ?? null;
+      return findStandingSpotBeside(homeObject.footprint);
     },
     walkTo: (destination, closeEnoughInMetres, timeoutInMilliseconds) =>
       new Promise<boolean>((resolveWalk) => {
         const giveUpAtMilliseconds = performance.now() + timeoutInMilliseconds;
-        // Simple obstacle handling: if we've barely moved for a while, slide sideways for a bit
-        // (alternating sides) to get around the couch or table, then head for the target again.
-        let lastProgressCheck = { atMilliseconds: performance.now(), remainingDistance: Number.POSITIVE_INFINITY };
-        let sidestepUntilMilliseconds = 0;
+        // Room to room through the doorways; the last waypoint is the destination itself.
+        const route = planWalkingRoute(liveMovementState.localPlayerPosition, destination);
+        let waypointIndex = 0;
+        let lastDoorPressAtMilliseconds = 0;
+        // Simple obstacle handling: if we've barely moved over the last several frames, slide
+        // sideways for a few frames (alternating sides) to get around the couch or table, then
+        // head for the target again. Counted in drawn frames, not seconds: on a slow machine
+        // (the GPU-less test runner draws a frame or two a second) a time-based check would
+        // think every step was stuck and sidestep the player into a random walk.
+        let framesSeenSinceProgressCheck = 0;
+        let lastSeenPositionObject = liveMovementState.localPlayerPosition;
+        let remainingDistanceAtProgressCheck = Number.POSITIVE_INFINITY;
+        let sidestepFramesLeft = 0;
         let sidestepDirection = 1;
+        const framesBetweenProgressChecks = 8;
+        const sidestepLengthInFrames = 6;
+        const finishWalk = (hasArrived: boolean) => {
+          clearInterval(steeringTimer);
+          movementInput.testDriverVector = null;
+          resolveWalk(hasArrived);
+        };
         const steeringTimer = setInterval(() => {
           const nowInMilliseconds = performance.now();
-          const currentPosition = liveMovementState.localPlayerPosition;
-          const offsetAlongX = destination.x - currentPosition.x;
-          const offsetAlongZ = destination.z - currentPosition.z;
-          const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
-          const hasArrived = remainingDistance <= closeEnoughInMetres;
-          if (hasArrived || nowInMilliseconds > giveUpAtMilliseconds) {
-            clearInterval(steeringTimer);
-            movementInput.testDriverVector = null;
-            resolveWalk(hasArrived);
+          const currentWaypoint = route[waypointIndex];
+          if (!currentWaypoint || nowInMilliseconds > giveUpAtMilliseconds) {
+            finishWalk(false);
             return;
           }
-          if (nowInMilliseconds - lastProgressCheck.atMilliseconds > 600) {
-            if (lastProgressCheck.remainingDistance - remainingDistance < 0.15) {
-              sidestepUntilMilliseconds = nowInMilliseconds + 500;
+          const isLastWaypoint = waypointIndex === route.length - 1;
+          const currentPosition = liveMovementState.localPlayerPosition;
+          const offsetAlongX = currentWaypoint.position.x - currentPosition.x;
+          const offsetAlongZ = currentWaypoint.position.z - currentPosition.z;
+          const remainingDistance = Math.hypot(offsetAlongX, offsetAlongZ);
+          // Waypoints in doorways only need to be passed near, not hit exactly: on a slow phone
+          // (or the GPU-less test machine) each frame can move the player 0.5 m, and a tight
+          // target there just makes it overshoot back and forth.
+          if (remainingDistance <= (isLastWaypoint ? closeEnoughInMetres : 0.45)) {
+            if (isLastWaypoint) {
+              finishWalk(true);
+              return;
+            }
+            waypointIndex += 1;
+            framesSeenSinceProgressCheck = 0;
+            remainingDistanceAtProgressCheck = Number.POSITIVE_INFINITY;
+            return;
+          }
+
+          // A shut door on this leg: stand still and open it first (a few presses a second, which
+          // is also how Cyrus pushes a door open).
+          const doorIdentifier = currentWaypoint.throughDoorIdentifier;
+          const doorState = doorIdentifier
+            ? useGameClientStore.getState().latestGameState?.objectStates[doorIdentifier]
+            : undefined;
+          if (doorIdentifier && doorState?.objectKind === "door" && !doorState.isOpen) {
+            movementInput.testDriverVector = null;
+            const screen = useGameClientStore.getState().screen;
+            if (screen.screenName === "inGame" && nowInMilliseconds - lastDoorPressAtMilliseconds > 250) {
+              lastDoorPressAtMilliseconds = nowInMilliseconds;
+              sendInteractionRequest({
+                action: screen.myRole === "parent" ? "openDoor" : "pushDoorOpen",
+                targetIdentifier: doorIdentifier,
+              });
+            }
+            framesSeenSinceProgressCheck = 0;
+            remainingDistanceAtProgressCheck = remainingDistance;
+            return;
+          }
+
+          // The movement code swaps in a new position object every frame it moves the player
+          // (even when a wall pushes them straight back), so a new object means a frame was drawn.
+          if (liveMovementState.localPlayerPosition !== lastSeenPositionObject) {
+            lastSeenPositionObject = liveMovementState.localPlayerPosition;
+            framesSeenSinceProgressCheck += 1;
+            sidestepFramesLeft = Math.max(0, sidestepFramesLeft - 1);
+          }
+          if (framesSeenSinceProgressCheck >= framesBetweenProgressChecks) {
+            if (sidestepFramesLeft === 0 && remainingDistanceAtProgressCheck - remainingDistance < 0.1) {
+              sidestepFramesLeft = sidestepLengthInFrames;
               sidestepDirection = -sidestepDirection;
             }
-            lastProgressCheck = { atMilliseconds: nowInMilliseconds, remainingDistance };
+            framesSeenSinceProgressCheck = 0;
+            remainingDistanceAtProgressCheck = remainingDistance;
           }
           const towardsTarget = { x: offsetAlongX / remainingDistance, z: offsetAlongZ / remainingDistance };
           const steeringDirection =
-            nowInMilliseconds < sidestepUntilMilliseconds
+            sidestepFramesLeft > 0
               ? { x: -towardsTarget.z * sidestepDirection, z: towardsTarget.x * sidestepDirection }
               : towardsTarget;
           // Ease off near the target so it doesn't overshoot; stick "up" walks towards -z.
@@ -174,4 +217,40 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
 function getMyAvailableInteractions(): AvailableInteraction[] {
   const screen = useGameClientStore.getState().screen;
   return screen.screenName === "inGame" ? getInteractionsAvailableToThisPhone(screen.myRole) : [];
+}
+
+/**
+ * A spot on open floor right beside a station or home, from which it can be reached without
+ * going through a wall (furniture stands against walls, and the far side of a wall doesn't
+ * count). Tries all four sides and keeps the usable one nearest the player.
+ */
+function findStandingSpotBeside(footprint: FloorFootprint): FloorPosition | null {
+  const latestGameState = useGameClientStore.getState().latestGameState;
+  if (!latestGameState) {
+    return null;
+  }
+  const { centre, widthAlongX, depthAlongZ } = footprint;
+  const gapInMetres = 0.45;
+  const blockingFootprints = getBlockingFootprintsInGameState(latestGameState);
+  const playerPosition = liveMovementState.localPlayerPosition;
+  const usableSpots = [
+    { x: centre.x, z: centre.z + depthAlongZ / 2 + gapInMetres },
+    { x: centre.x, z: centre.z - depthAlongZ / 2 - gapInMetres },
+    { x: centre.x + widthAlongX / 2 + gapInMetres, z: centre.z },
+    { x: centre.x - widthAlongX / 2 - gapInMetres, z: centre.z },
+  ].filter(
+    (candidateSpot) =>
+      candidateSpot.x > apartmentOuterBounds.minimumCorner.x + 0.25 &&
+      candidateSpot.x < apartmentOuterBounds.maximumCorner.x - 0.25 &&
+      candidateSpot.z > apartmentOuterBounds.minimumCorner.z + 0.25 &&
+      candidateSpot.z < apartmentOuterBounds.maximumCorner.z - 0.25 &&
+      !blockingFootprints.some((blockingFootprint) => isPositionInsideFootprint(candidateSpot, blockingFootprint, 0.25)) &&
+      canReachWithoutGoingThroughWalls(latestGameState, candidateSpot, footprint),
+  );
+  usableSpots.sort(
+    (firstSpot, secondSpot) =>
+      Math.hypot(firstSpot.x - playerPosition.x, firstSpot.z - playerPosition.z) -
+      Math.hypot(secondSpot.x - playerPosition.x, secondSpot.z - playerPosition.z),
+  );
+  return usableSpots[0] ?? null;
 }

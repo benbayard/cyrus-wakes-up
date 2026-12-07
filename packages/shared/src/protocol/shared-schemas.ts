@@ -22,6 +22,7 @@ export const floorPositionSchema = z.object({
 export const interactiveObjectStateSchema = z.discriminatedUnion("objectKind", [
   z.object({ objectKind: z.literal("openable"), isOpen: z.boolean(), isLocked: z.boolean() }),
   z.object({ objectKind: z.literal("tippable"), tippableStatus: z.enum(["onSurface", "onFloor", "cleanedUp"]) }),
+  z.object({ objectKind: z.literal("door"), isOpen: z.boolean(), cyrusPushesRemaining: z.number().int().nonnegative() }),
 ]);
 
 export const looseItemWhereaboutsSchema = z.discriminatedUnion("kind", [
@@ -85,6 +86,7 @@ export const gameStateSchema = z.object({
       })
       .nullable(),
     climbingObjectIdentifier: z.string().nullable(),
+    doItAgainCooldownMillisecondsByTarget: z.record(z.string(), z.number().nonnegative()),
     slippingOnMess: z.object({ messKey: z.string(), slipMeterFraction: z.number().min(0).max(1) }).nullable(),
     wobbleMeterFraction: z.number().min(0).max(1),
     isBeingCarried: z.boolean(),
@@ -150,6 +152,7 @@ export const interactionActionSchema = z.enum([
   "carryOffLooseItem",
   "dropLooseItemAsCyrus",
   "slideInMess",
+  "pushDoorOpen",
   "closeObject",
   "cleanUpObject",
   "pickUpLooseItem",
@@ -159,6 +162,8 @@ export const interactionActionSchema = z.enum([
   "pickUpCyrus",
   "rescueCyrusOffFurniture",
   "putCyrusDown",
+  "openDoor",
+  "closeDoor",
   "sootheCyrus",
   "changeDiaper",
   "doTaskStep",

@@ -3,6 +3,7 @@ import {
   type InteractiveObjectDefinition,
   interactiveObjectDefinitions,
   looseItemDefinitions,
+  pickStartingClutterSpots,
   roleStartingPositions,
 } from "../apartment/index.ts";
 import { createSeededRandomNumberGenerator, pickDistinctItemsWithSeededRandom } from "../random/index.ts";
@@ -75,7 +76,12 @@ export function isCyrusTryingToEatSomething(itemInCyrusHands: ItemInCyrusHands |
 /** What's going on with each interactive object right now. Furniture with no changing state has no entry. */
 export type InteractiveObjectState =
   | { readonly objectKind: "openable"; readonly isOpen: boolean; readonly isLocked: boolean }
-  | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" };
+  | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" }
+  /**
+   * A door between rooms. Cyrus opens a shut door by pushing it this many more times; the
+   * count starts over whenever the parent shuts it again.
+   */
+  | { readonly objectKind: "door"; readonly isOpen: boolean; readonly cyrusPushesRemaining: number };
 
 /** Cyrus's four ability slots: Space, 1, 2, 3 on a keyboard. */
 export type CyrusAbility = "cry" | "soilDiaper" | "gremlinMode" | "wriggle";
@@ -133,6 +139,13 @@ export interface CyrusStatus {
   readonly itemInCyrusHands: ItemInCyrusHands | null;
   /** The furniture he's standing on, if any; the wobble meter fills while this is set. */
   readonly climbingObjectIdentifier: string | null;
+  /**
+   * Risky things he's just done, and how long until he can do each again. Keys are
+   * "climb:<furniture>" and "slip:<mess key>" (see doors-and-climbing.ts). The countdown
+   * starts when he's off it (climbed down, tumbled, slid out, or got rescued), so he can't
+   * go straight back up the same couch or into the same dishes; anything else is fair game.
+   */
+  readonly doItAgainCooldownMillisecondsByTarget: Readonly<Record<string, number>>;
   /**
    * Sliding about in a mess on the floor (he chose to, with his button): a slip meter fills
    * while he's stuck there, and a full meter is a boo-boo. Null when he isn't. See mess-hazards.ts.
@@ -219,6 +232,12 @@ function createStartingObjectState(objectDefinition: InteractiveObjectDefinition
       return { objectKind: "openable", isOpen: false, isLocked: false };
     case "tippable":
       return { objectKind: "tippable", tippableStatus: "onSurface" };
+    case "door":
+      return {
+        objectKind: "door",
+        isOpen: !objectDefinition.startsClosed,
+        cyrusPushesRemaining: gameTuning.cyrusPushesToOpenADoor,
+      };
     case "station":
     case "climbable":
     case "solidFurniture":
@@ -237,6 +256,16 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     ).map((looseItemDefinition) => looseItemDefinition.looseItemIdentifier),
   );
 
+  const looseItemsInThisRound = looseItemDefinitions.filter(
+    (looseItemDefinition) =>
+      !looseItemDefinition.isRandomClutter || chosenRandomClutterIdentifiers.has(looseItemDefinition.looseItemIdentifier),
+  );
+  // Everything that starts on the floor gets a random spot, anywhere in the apartment and well away from its home.
+  const startingClutterSpots = pickStartingClutterSpots(
+    looseItemsInThisRound.filter((looseItemDefinition) => looseItemDefinition.startsOut.where === "onFloor"),
+    nextRandomNumber,
+  );
+
   const objectStates: Record<string, InteractiveObjectState> = {};
   for (const objectDefinition of interactiveObjectDefinitions) {
     const startingObjectState = createStartingObjectState(objectDefinition);
@@ -253,25 +282,19 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     winningRole: null,
     roundEndReason: null,
     randomSeed: options.randomSeed,
-    looseItems: looseItemDefinitions
-      .filter(
-        (looseItemDefinition) =>
-          !looseItemDefinition.isRandomClutter || chosenRandomClutterIdentifiers.has(looseItemDefinition.looseItemIdentifier),
-      )
-      .map(
-        (looseItemDefinition): LooseItemState => ({
-          looseItemIdentifier: looseItemDefinition.looseItemIdentifier,
-          whereabouts:
-            looseItemDefinition.startsOut.where === "onFloor"
-              ? { kind: "onFloor", position: looseItemDefinition.startsOut.position }
-              : { kind: "putAway" },
-        }),
-      ),
+    looseItems: looseItemsInThisRound.map((looseItemDefinition): LooseItemState => {
+      const startingSpot = startingClutterSpots.get(looseItemDefinition.looseItemIdentifier);
+      return {
+        looseItemIdentifier: looseItemDefinition.looseItemIdentifier,
+        whereabouts: startingSpot ? { kind: "onFloor", position: startingSpot } : { kind: "putAway" },
+      };
+    }),
     playerPositions: { parent: roleStartingPositions.parent, cyrus: roleStartingPositions.cyrus },
     objectStates,
     cyrusStatus: {
       itemInCyrusHands: null,
       climbingObjectIdentifier: null,
+      doItAgainCooldownMillisecondsByTarget: {},
       slippingOnMess: null,
       wobbleMeterFraction: 0,
       isBeingCarried: false,

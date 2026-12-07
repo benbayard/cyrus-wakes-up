@@ -1,11 +1,11 @@
 import {
   distanceBetweenFloorPositions,
   distanceFromPositionToFootprint,
-  getBlockingFootprints,
   interactiveObjectDefinitions,
   type OpenableObjectDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
+import { getBlockingFootprintsInGameState } from "./doors-and-climbing.ts";
 import { addRecentHappening, type CyrusContainment, type GameState, type PowerUpType } from "./game-state.ts";
 import { changeParentSanity } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
@@ -235,7 +235,7 @@ export function activatePowerUpFromSlot(
       const containerPosition = pushPositionOutOfFurniture(
         playerPositions.parent,
         0.4,
-        getBlockingFootprints({ exceptClimbableIdentifier: null }),
+        getBlockingFootprintsInGameState(gameState),
       );
       const isHighChair = powerUpSlot.powerUpType === "highChair";
       return {

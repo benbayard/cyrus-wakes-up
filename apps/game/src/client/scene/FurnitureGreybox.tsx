@@ -8,6 +8,7 @@ import { useFrame } from "@react-three/fiber";
 import { memo, type ReactNode, useRef } from "react";
 import type { Group } from "three";
 import { BakedStaticModel } from "../models/BakedStaticModel.tsx";
+import { InteriorDoorModel } from "../models/InteriorDoorModel.tsx";
 import { InteractiveObjectLocalModel } from "../models/interactive-object-models.tsx";
 import { useGameClientStore } from "../state/game-client-store.ts";
 import { HighlightOutline } from "./HighlightOutline.tsx";
@@ -72,6 +73,12 @@ function describeHowToDrawObject(
       return { ...drawnNormally, isCyrusClimbingOnIt: climbingObjectIdentifier === objectDefinition.objectIdentifier };
     case "openable":
       return { ...drawnNormally, isOpen: objectState?.objectKind === "openable" && objectState.isOpen };
+    case "door":
+      // Before the first game state arrives, draw each door the way it starts the round.
+      return {
+        ...drawnNormally,
+        isOpen: objectState?.objectKind === "door" ? objectState.isOpen : !objectDefinition.startsClosed,
+      };
     case "tippable":
       // Hidden until the first game state arrives, and once the parent has cleaned it up.
       if (objectState?.objectKind !== "tippable" || objectState.tippableStatus === "cleanedUp") {
@@ -90,6 +97,16 @@ const PlacedInteractiveObject = memo(function PlacedInteractiveObject(props: {
 }) {
   const { objectDefinition, isOpen, isKnockedOntoFloor, isCyrusClimbingOnIt } = props;
   const visualState = { isOpen, isKnockedOntoFloor, isCyrusClimbingOnIt };
+  if (objectDefinition.objectKind === "door") {
+    // Doors aren't baked: they swing on their hinges, animated every frame.
+    return (
+      <group position={[objectDefinition.footprint.centre.x, 0, objectDefinition.footprint.centre.z]}>
+        <HighlightOutline highlightKey={`object:${objectDefinition.objectIdentifier}`}>
+          <InteriorDoorModel door={objectDefinition} isOpen={isOpen} />
+        </HighlightOutline>
+      </group>
+    );
+  }
   // Each object is baked into a few merged meshes (see BakedStaticModel) and re-baked when its state changes.
   // Outlined in yellow when your button would act on it, mint when it's where you're headed.
   const bakedModel = (
