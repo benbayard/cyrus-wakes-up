@@ -77,6 +77,11 @@ export function describeCyrusHeldActivity(gameState: GameState): HeldActivityVie
   if (containment) {
     return { activity: "struggling", facePosition: null };
   }
+  // Leaning into a heavy door with all his might.
+  const heldInteraction = gameState.cyrusStatus.heldInteraction;
+  if (heldInteraction?.action === "pushDoorOpen" && heldInteraction.targetIdentifier) {
+    return { activity: "struggling", facePosition: getObjectCentre(heldInteraction.targetIdentifier) };
+  }
   if (gameState.cyrusStatus.slippingOnMess) {
     return { activity: "slipping", facePosition: null };
   }
@@ -192,12 +197,14 @@ function detectParentQuickAction(previousGameState: GameState, nextGameState: Ga
     ) {
       return { role: "parent", action: "crouchAndPickUp", facePosition: getObjectCentre(objectIdentifier) };
     }
-    // A door swung open or shut by the parent. (Cyrus only ever opens doors, and only on his
-    // last push, when he had one push left; any other opening was the parent.)
+    // A door swung open or shut by the parent. (Cyrus only ever opens doors, at the end of a
+    // push he was holding; any other opening was the parent.)
     if (previousObjectState?.objectKind === "door" && nextObjectState.objectKind === "door") {
+      const cyrusWasPushingThisDoor =
+        previousGameState.cyrusStatus.heldInteraction?.action === "pushDoorOpen" &&
+        previousGameState.cyrusStatus.heldInteraction.targetIdentifier === objectIdentifier;
       const wasShutByParent = previousObjectState.isOpen && !nextObjectState.isOpen;
-      const wasOpenedByParent =
-        !previousObjectState.isOpen && nextObjectState.isOpen && previousObjectState.cyrusPushesRemaining > 1;
+      const wasOpenedByParent = !previousObjectState.isOpen && nextObjectState.isOpen && !cyrusWasPushingThisDoor;
       if (wasShutByParent || wasOpenedByParent) {
         return { role: "parent", action: "push", facePosition: getObjectCentre(objectIdentifier) };
       }
@@ -265,16 +272,6 @@ function detectCyrusQuickAction(previousGameState: GameState, nextGameState: Gam
       nextObjectState.tippableStatus === "onFloor"
     ) {
       return { role: "cyrus", action: "yankDown", facePosition: getObjectCentre(objectIdentifier) };
-    }
-    // Another shove at a shut door: one push used up, or the last one that swung it open.
-    if (previousObjectState?.objectKind === "door" && nextObjectState.objectKind === "door") {
-      const wasPushedAgain =
-        !nextObjectState.isOpen && nextObjectState.cyrusPushesRemaining < previousObjectState.cyrusPushesRemaining;
-      const wasPushedOpen =
-        !previousObjectState.isOpen && nextObjectState.isOpen && previousObjectState.cyrusPushesRemaining === 1;
-      if (wasPushedAgain || wasPushedOpen) {
-        return { role: "cyrus", action: "reach", facePosition: getObjectCentre(objectIdentifier) };
-      }
     }
   }
   return null;

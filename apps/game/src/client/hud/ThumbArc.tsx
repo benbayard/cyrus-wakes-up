@@ -177,10 +177,13 @@ function ContextActionButton({ myRole }: { readonly myRole: PlayerRole }) {
   // off), start the hold again as soon as a hold action is in reach. Taps are never repeated.
   useEffect(() => {
     const resumeTimer = setInterval(() => {
-      if (!isButtonDownRef.current || myRole !== "parent") {
+      if (!isButtonDownRef.current) {
         return;
       }
-      const serverIsCountingAHold = useGameClientStore.getState().latestGameState?.parentStatus.heldInteraction != null;
+      const latestGameState = useGameClientStore.getState().latestGameState;
+      const myHeldInteraction =
+        myRole === "parent" ? latestGameState?.parentStatus.heldInteraction : latestGameState?.cyrusStatus.heldInteraction;
+      const serverIsCountingAHold = myHeldInteraction != null;
       const interactionInReach = getBestInteractionForSlot(myRole, "contextButton");
       // Give the server time to answer the last start (a round trip plus a snapshot) before
       // sending another, or a slow connection would keep restarting the hold from zero.

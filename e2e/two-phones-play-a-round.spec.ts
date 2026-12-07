@@ -170,13 +170,17 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
   // Like any parent, wait outside the nursery during the nap (its door is shut), so the walk to
   // a crying Cyrus is short and his crying doesn't drain all of the parent's sanity first.
   await walkTo(parentPhone, { x: 3.2, z: 4.4 }, 0.4);
-  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Napping");
+  // Greyed out (not usable) under its own name: buttons never describe what's going on.
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toHaveAttribute("aria-disabled", "true");
   await expect(cyrusPhone.getByTestId("game-hud")).toHaveAttribute("data-game-phase", "cyrusAwake", { timeout: 45_000 });
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toHaveAttribute("aria-disabled", "false");
   await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Cry");
 
   await cyrusPhone.keyboard.press("Space");
   await expect(parentPhone.getByTestId("crying-alert")).toBeVisible();
-  await expect(cyrusPhone.getByTestId("ability-button-cry")).toContainText("Crying");
+  await expect(parentPhone.getByTestId("crying-alert")).toContainText("Go find him");
+  // While he cries the Cry button is greyed out again (he's already crying).
+  await expect(cyrusPhone.getByTestId("ability-button-cry")).toHaveAttribute("aria-disabled", "true");
 
   // The parent walks over and holds E until Cyrus calms down.
   const cyrusPosition = await driver.getLocalPlayerPosition(cyrusPhone);
@@ -200,6 +204,14 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
   await expect(parentPhone.getByTestId("task-ticket").first()).toBeVisible({ timeout: 25_000 });
   let hasFinishedATaskStep = false;
   for (let ticketAttempt = 0; ticketAttempt < 5 && !hasFinishedATaskStep; ticketAttempt += 1) {
+    // Clutter lands somewhere new every round; if a press of E picked something up instead of
+    // doing the chore, drop it (Space) first, as a player would: chores need empty hands.
+    if ((await driver.getGameState(parentPhone))?.parentStatus.carriedLooseItemIdentifier) {
+      await parentPhone.keyboard.press("Space");
+      await expect
+        .poll(async () => (await driver.getGameState(parentPhone))?.parentStatus.carriedLooseItemIdentifier ?? null)
+        .toBeNull();
+    }
     const nextStep = await parentPhone.evaluate(() => window.__cyrusTestDriver!.getOldestTicketNextStep());
     if (!nextStep) {
       await parentPhone.waitForTimeout(1_000);

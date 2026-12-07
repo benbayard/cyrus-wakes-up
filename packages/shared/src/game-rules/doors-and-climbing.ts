@@ -16,8 +16,9 @@ import { gameTuning } from "./tuning.ts";
  * (climbing the same couch, sliding in the same dishes).
  *
  * Doors: the parent opens or shuts one with a single press, even with their hands full
- * (an elbow works). Cyrus can't reach the handle, so a shut door takes a lot of pushing,
- * and he can't shut doors at all. Shut doors block everyone (see getBlockingFootprints).
+ * (an elbow works). Cyrus can't reach the handle, so he has to hold his button and push
+ * a shut door until its progress bar fills, and he can't shut doors at all. Shut doors
+ * block everyone (see getBlockingFootprints).
  */
 
 /** Doors that are shut right now. */
@@ -109,6 +110,8 @@ export interface DoorInteractionCandidate {
   readonly targetIdentifier: string;
   readonly buttonLabel: string;
   readonly distanceInMetres: number;
+  /** Cyrus's push is a hold-to-fill action; the parent's open and shut are instant. */
+  readonly holdDurationInMilliseconds?: number;
 }
 
 /** What `role` could do with the doors within reach of where they stand. */
@@ -144,10 +147,10 @@ export function findDoorInteractions(gameState: GameState, role: PlayerRole): Do
     return [
       {
         action: "pushDoorOpen",
-        // The count on the button shows how much more pushing it needs.
         targetIdentifier: door.objectIdentifier,
-        buttonLabel: `Push the door! (${doorState.cyrusPushesRemaining})`,
+        buttonLabel: "Push the door open",
         distanceInMetres,
+        holdDurationInMilliseconds: gameTuning.cyrusPushDoorOpenHoldDurationInMilliseconds,
       },
     ];
   });
@@ -157,34 +160,20 @@ function getDoorName(doorIdentifier: string): string {
   return getInteractiveObjectDefinition(doorIdentifier)?.displayName ?? "door";
 }
 
-/** Carries out a door action that findDoorInteractions offered. */
-export function applyDoorAction(gameState: GameState, action: DoorAction, doorIdentifier: string): GameState {
-  const doorState = gameState.objectStates[doorIdentifier];
-  if (doorState?.objectKind !== "door") {
+/** Opens or shuts a door: the parent's one-press actions, or the end of Cyrus's push. */
+export function setDoorOpen(gameState: GameState, doorIdentifier: string, isOpen: boolean): GameState {
+  if (gameState.objectStates[doorIdentifier]?.objectKind !== "door") {
     return gameState;
   }
-  const withDoorState = (isOpen: boolean, cyrusPushesRemaining: number): GameState => ({
-    ...gameState,
-    objectStates: { ...gameState.objectStates, [doorIdentifier]: { objectKind: "door", isOpen, cyrusPushesRemaining } },
-  });
+  return { ...gameState, objectStates: { ...gameState.objectStates, [doorIdentifier]: { objectKind: "door", isOpen } } };
+}
 
-  switch (action) {
-    case "openDoor":
-      return withDoorState(true, gameTuning.cyrusPushesToOpenADoor);
-    case "closeDoor":
-      // Shutting it starts Cyrus's pushing over from scratch.
-      return withDoorState(false, gameTuning.cyrusPushesToOpenADoor);
-    case "pushDoorOpen": {
-      const pushesRemaining = doorState.cyrusPushesRemaining - 1;
-      if (pushesRemaining > 0) {
-        return withDoorState(false, pushesRemaining);
-      }
-      return addRecentHappening(
-        withDoorState(true, gameTuning.cyrusPushesToOpenADoor),
-        `Cyrus pushed the ${getDoorName(doorIdentifier)} open!`,
-      );
-    }
-  }
+/** Cyrus held his push long enough: the door gives. */
+export function finishCyrusPushingDoorOpen(gameState: GameState, doorIdentifier: string): GameState {
+  return addRecentHappening(
+    setDoorOpen(gameState, doorIdentifier, true),
+    `Cyrus pushed the ${getDoorName(doorIdentifier)} open!`,
+  );
 }
 
 // ── Doing the same risky thing again ───────────────────────────────────────

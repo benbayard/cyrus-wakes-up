@@ -77,11 +77,8 @@ export function isCyrusTryingToEatSomething(itemInCyrusHands: ItemInCyrusHands |
 export type InteractiveObjectState =
   | { readonly objectKind: "openable"; readonly isOpen: boolean; readonly isLocked: boolean }
   | { readonly objectKind: "tippable"; readonly tippableStatus: "onSurface" | "onFloor" | "cleanedUp" }
-  /**
-   * A door between rooms. Cyrus opens a shut door by pushing it this many more times; the
-   * count starts over whenever the parent shuts it again.
-   */
-  | { readonly objectKind: "door"; readonly isOpen: boolean; readonly cyrusPushesRemaining: number };
+  /** A door between rooms (Cyrus opens a shut one by holding his button and pushing; see doors-and-climbing.ts). */
+  | { readonly objectKind: "door"; readonly isOpen: boolean };
 
 /** Cyrus's four ability slots: Space, 1, 2, 3 on a keyboard. */
 export type CyrusAbility = "cry" | "soilDiaper" | "gremlinMode" | "wriggle";
@@ -126,7 +123,10 @@ export interface CyrusContainment {
   readonly position: FloorPosition;
 }
 
-/** Something the parent is holding the button down for, filling a progress bar (soothing, changing, tasks). */
+/**
+ * Something a player is holding the button down for, filling a progress bar: the parent
+ * soothing, changing or doing a chore step; Cyrus pushing a heavy door open.
+ */
 export interface HeldInteraction {
   readonly action: string;
   readonly targetIdentifier: string | null;
@@ -169,6 +169,8 @@ export interface CyrusStatus {
   readonly gremlinSpeedBurstMillisecondsRemaining: number;
   /** Set while he's busy with a squeaky toy or stuck in a high chair or playpen. */
   readonly containment: CyrusContainment | null;
+  /** Something he's holding his button down for (pushing a door open), with its progress bar. */
+  readonly heldInteraction: HeldInteraction | null;
 }
 
 export interface ParentStatus {
@@ -233,11 +235,7 @@ function createStartingObjectState(objectDefinition: InteractiveObjectDefinition
     case "tippable":
       return { objectKind: "tippable", tippableStatus: "onSurface" };
     case "door":
-      return {
-        objectKind: "door",
-        isOpen: !objectDefinition.startsClosed,
-        cyrusPushesRemaining: gameTuning.cyrusPushesToOpenADoor,
-      };
+      return { objectKind: "door", isOpen: !objectDefinition.startsClosed };
     case "station":
     case "climbable":
     case "solidFurniture":
@@ -307,6 +305,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
       gremlinRoarMillisecondsRemaining: 0,
       gremlinSpeedBurstMillisecondsRemaining: 0,
       containment: null,
+      heldInteraction: null,
     },
     parentStatus: {
       carryMillisecondsRemaining: null,

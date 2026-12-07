@@ -16,7 +16,11 @@ import {
 } from "@cyrus/shared/game-rules";
 import { getInteractionsAvailableToThisPhone, pressContextButtonForRole } from "./hud/this-phone-state.ts";
 import { movementInput } from "./input/movement-input.ts";
-import { sendInteractionRequest } from "./network/game-room-connection.ts";
+import {
+  sendInteractionRequest,
+  sendStartHoldingInteraction,
+  sendStopHoldingInteraction,
+} from "./network/game-room-connection.ts";
 import { type ClientScreen, liveMovementState, useGameClientStore } from "./state/game-client-store.ts";
 
 /**
@@ -45,8 +49,8 @@ export interface CyrusTestDriver {
   /**
    * Steers this phone's player to a spot with the virtual stick, running inside the page so it
    * reacts every 30 ms instead of waiting on a test-runner round trip. It goes room to room
-   * through the doorways, opening any shut door on the way (one press for the parent, pushing
-   * until it gives for Cyrus). Resolves true when it got within `closeEnoughInMetres`, false
+   * through the doorways, opening any shut door on the way (one press for the parent; for
+   * Cyrus, holding the button and pushing until it gives). Resolves true when it got within `closeEnoughInMetres`, false
    * if it gave up after `timeoutInMilliseconds`.
    */
   walkTo(destination: FloorPosition, closeEnoughInMetres: number, timeoutInMilliseconds: number): Promise<boolean>;
@@ -128,9 +132,13 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
         let sidestepDirection = 1;
         const framesBetweenProgressChecks = 8;
         const sidestepLengthInFrames = 6;
+        let isHoldingAPush = false;
         const finishWalk = (hasArrived: boolean) => {
           clearInterval(steeringTimer);
           movementInput.testDriverVector = null;
+          if (isHoldingAPush) {
+            sendStopHoldingInteraction();
+          }
           resolveWalk(hasArrived);
         };
         const steeringTimer = setInterval(() => {
@@ -154,13 +162,17 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
               return;
             }
             waypointIndex += 1;
+            if (isHoldingAPush) {
+              isHoldingAPush = false;
+              sendStopHoldingInteraction();
+            }
             framesSeenSinceProgressCheck = 0;
             remainingDistanceAtProgressCheck = Number.POSITIVE_INFINITY;
             return;
           }
 
-          // A shut door on this leg: stand still and open it first (a few presses a second, which
-          // is also how Cyrus pushes a door open).
+          // A shut door on this leg: stand still and open it first. The parent presses (again every
+          // so often, in case a press got lost); Cyrus holds his push until the door gives.
           const doorIdentifier = currentWaypoint.throughDoorIdentifier;
           const doorState = doorIdentifier
             ? useGameClientStore.getState().latestGameState?.objectStates[doorIdentifier]
@@ -168,12 +180,14 @@ export async function installTestDriverOutsideProduction(): Promise<void> {
           if (doorIdentifier && doorState?.objectKind === "door" && !doorState.isOpen) {
             movementInput.testDriverVector = null;
             const screen = useGameClientStore.getState().screen;
-            if (screen.screenName === "inGame" && nowInMilliseconds - lastDoorPressAtMilliseconds > 250) {
+            if (screen.screenName === "inGame" && nowInMilliseconds - lastDoorPressAtMilliseconds > 600) {
               lastDoorPressAtMilliseconds = nowInMilliseconds;
-              sendInteractionRequest({
-                action: screen.myRole === "parent" ? "openDoor" : "pushDoorOpen",
-                targetIdentifier: doorIdentifier,
-              });
+              if (screen.myRole === "parent") {
+                sendInteractionRequest({ action: "openDoor", targetIdentifier: doorIdentifier });
+              } else if (useGameClientStore.getState().latestGameState?.cyrusStatus.heldInteraction == null) {
+                isHoldingAPush = true;
+                sendStartHoldingInteraction({ action: "pushDoorOpen", targetIdentifier: doorIdentifier });
+              }
             }
             framesSeenSinceProgressCheck = 0;
             remainingDistanceAtProgressCheck = remainingDistance;

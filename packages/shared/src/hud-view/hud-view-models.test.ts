@@ -83,8 +83,8 @@ describe("alerts", () => {
     const cryingState = activateCyrusAbility(createAwakeState(), "cry").gameState;
     expect(describeAlerts(cryingState, "parent")).toEqual([
       expect.objectContaining({
-        title: "Crying",
-        detail: "Stand next to him and hold",
+        title: "Cyrus is crying!",
+        detail: "Go find him and hold to soothe",
         tone: "urgent",
         testIdentifier: "crying-alert",
       }),
@@ -202,7 +202,7 @@ describe("the action arc", () => {
     });
   });
 
-  it("shows Cyrus's cooldowns with seconds left, and why Wriggle can't be used", () => {
+  it("shows Cyrus's cooldowns with seconds left, and greys out Wriggle under its own name when it can't be used", () => {
     const afterCryState = activateCyrusAbility(createAwakeState(), "cry").gameState;
     const calmAgainState: GameState = { ...afterCryState, cyrusStatus: { ...afterCryState.cyrusStatus, isCrying: false } };
     const [cryButton, , , wriggleButton] = describeCyrusAbilityButtons(calmAgainState);
@@ -211,10 +211,11 @@ describe("the action arc", () => {
       cooldownSecondsText: String(gameTuning.cryCooldownInMilliseconds / 1000),
     });
     expect(cryButton?.cooldownFractionRemaining).toBeCloseTo(1);
-    expect(wriggleButton).toMatchObject({ state: "disabled", label: "Not stuck" });
+    // Buttons never describe the game state ("Not stuck"): it's just greyed out.
+    expect(wriggleButton).toMatchObject({ state: "disabled", label: "Wriggle" });
   });
 
-  it("shows empty slots, a short reason with the count, and highlights the pacifier while he cries", () => {
+  it("shows empty slots, greys out what can't be used here (under its own name, with the count), and highlights the pacifier while he cries", () => {
     const cryingState = activateCyrusAbility(createAwakeState(), "cry").gameState;
     const stockedState = withPowerUps(cryingState, [
       { powerUpType: "cabinetLock", quantity: 2 },
@@ -226,7 +227,7 @@ describe("the action arc", () => {
       playerPositions: { ...stockedState.playerPositions, parent: stockedState.playerPositions.cyrus },
     };
     const [, lockSlot, pacifierSlot, emptySlot] = describeParentArcButtons(besideCyrusState, null);
-    expect(lockSlot).toMatchObject({ state: "disabled", label: "Need cabinet", quantity: 2, testIdentifier: "power-up-slot-1" });
+    expect(lockSlot).toMatchObject({ state: "disabled", label: "Lock", quantity: 2, testIdentifier: "power-up-slot-1" });
     expect(pacifierSlot).toMatchObject({ state: "highlight", label: "Pacifier", quantity: 1 });
     expect(emptySlot).toMatchObject({ state: "empty", label: null });
   });

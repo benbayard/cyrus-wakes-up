@@ -290,8 +290,8 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
         ? {
             alertKey: "crying",
             icon: "tear",
-            title: "Crying",
-            detail: "Stand next to him and hold",
+            title: "Cyrus is crying!",
+            detail: "Go find him and hold to soothe",
             tone: "urgent",
             testIdentifier: "crying-alert",
           }
@@ -579,9 +579,11 @@ export function describeCyrusAbilityButtons(gameState: GameState): AbilityButton
         ...describeCooldown(abilityStatus.cooldownMillisecondsRemaining, abilityStatus.cooldownTotalMilliseconds),
       };
     }
+    // Greyed out under its own name. Buttons say what they do, never what's going on in the
+    // game ("Crying", "Napping", "Not stuck"): the alerts and banners carry that.
     return {
       ...shared,
-      label: shortenReason(abilityStatus.reasonUnavailable ?? abilityStatus.buttonLabel),
+      label: abilityStatus.buttonLabel,
       state: "disabled",
       cooldownFractionRemaining: 0,
     };
@@ -644,10 +646,11 @@ export function describeParentArcButtons(
     }
     const presentation = powerUpPresentation[slotStatus.powerUpType];
     if (!slotStatus.isUsableNow) {
+      // Greyed out under its own name, like Cyrus's abilities (buttons never describe the game state).
       return {
         ...shared,
         icon: presentation.icon,
-        label: shortenReason(slotStatus.hint),
+        label: presentation.shortName,
         state: "disabled",
         quantity: slotStatus.quantity,
       };
@@ -767,7 +770,8 @@ const taskActivityLabels: Readonly<Record<string, string>> = {
 
 /**
  * The small labelled bar over a character's head: the parent while holding a chore step,
- * soothing or changing; Cyrus while escaping the high chair, playpen or squeaky toy.
+ * soothing or changing; Cyrus while pushing a door open or escaping the high chair,
+ * playpen or squeaky toy.
  */
 export function describeProgressOverCharacter(gameState: GameState, characterRole: PlayerRole): ProgressOverCharacterView | null {
   if (characterRole === "parent") {
@@ -830,6 +834,17 @@ export function describeProgressOverCharacter(gameState: GameState, characterRol
       fillsOverTime: true,
       millisecondsRequired: gameTuning.wobbleMeterFillDurationInMilliseconds,
       isDanger: true,
+    };
+  }
+  // Pushing a heavy door open: a hold, so it fills while he keeps pushing.
+  const cyrusHeldInteraction = gameState.cyrusStatus.heldInteraction;
+  if (cyrusHeldInteraction && cyrusHeldInteraction.millisecondsRequired > 0) {
+    return {
+      label: "Pushing",
+      fractionAtSnapshot: Math.min(1, cyrusHeldInteraction.millisecondsHeld / cyrusHeldInteraction.millisecondsRequired),
+      fillsOverTime: true,
+      millisecondsRequired: cyrusHeldInteraction.millisecondsRequired,
+      isDanger: false,
     };
   }
   const containment = gameState.cyrusStatus.containment;
@@ -947,7 +962,7 @@ function describeObjectAsWayfindingSpot(
 
 /**
  * Where the parent should go next, as markers in the room (and arrows at the screen edge
- * when they're off-screen): Cyrus when he's in danger, plus what the parent is working
+ * when they're off-screen): Cyrus when he's in danger or crying, plus what the parent is working
  * towards (the home of what they're carrying, the changing table, or else the next station
  * of every open chore). Cyrus's phone gets none: finding mischief is his game.
  */
@@ -963,6 +978,9 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Take it!", tone: "danger" });
     } else if (cyrusStatus.climbingObjectIdentifier !== null || cyrusStatus.slippingOnMess !== null) {
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Rescue!", tone: "danger" });
+    } else if (cyrusStatus.isCrying) {
+      // Crying drains sanity every second until he's soothed: point straight at him, wherever he is.
+      targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Soothe him!", tone: "danger" });
     }
   }
 

@@ -11,7 +11,9 @@ import {
   getBlockingFootprintsInGameState,
   type InteractionAction,
   type PlayerRole,
+  startHoldingInteraction,
   startRound,
+  stopHoldingInteraction,
 } from "./index.ts";
 
 /**
@@ -64,38 +66,62 @@ describe("doors", () => {
     expect(gameState.objectStates.bathroomDoor).toMatchObject({ objectKind: "door", isOpen: true });
   });
 
-  it("Cyrus has to push a shut door again and again before it gives", () => {
+  it("Cyrus has to hold his button and push until the bar fills before a shut door gives", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: farAwayInTheKitchen, cyrus: insideTheNurseryByItsDoor });
-    const [pushLabel] = getAvailableInteractions(gameState, "cyrus").filter(
+    const pushInteraction = getAvailableInteractions(gameState, "cyrus").find(
       (interaction) => interaction.action === "pushDoorOpen",
     );
-    expect(pushLabel?.buttonLabel).toBe(`Push the door! (${gameTuning.cyrusPushesToOpenADoor})`);
-    for (let pushNumber = 1; pushNumber < gameTuning.cyrusPushesToOpenADoor; pushNumber += 1) {
-      gameState = doInteraction(gameState, "cyrus", "pushDoorOpen", "nurseryDoor");
-      expect(gameState.objectStates.nurseryDoor).toMatchObject({ isOpen: false });
-    }
-    gameState = doInteraction(gameState, "cyrus", "pushDoorOpen", "nurseryDoor");
+    // The button says what it does, nothing about how far along he is.
+    expect(pushInteraction?.buttonLabel).toBe("Push the door open");
+    expect(pushInteraction?.holdDurationInMilliseconds).toBe(gameTuning.cyrusPushDoorOpenHoldDurationInMilliseconds);
+    // A tap does nothing: it's a hold.
+    expect(applyInteraction(gameState, "cyrus", { action: "pushDoorOpen", targetIdentifier: "nurseryDoor" }).wasApplied).toBe(
+      false,
+    );
+
+    gameState = startHoldingInteraction(gameState, "cyrus", {
+      action: "pushDoorOpen",
+      targetIdentifier: "nurseryDoor",
+    }).gameState;
+    gameState = advanceGameClock(gameState, gameTuning.cyrusPushDoorOpenHoldDurationInMilliseconds / 2);
+    expect(gameState.cyrusStatus.heldInteraction?.millisecondsHeld).toBe(
+      gameTuning.cyrusPushDoorOpenHoldDurationInMilliseconds / 2,
+    );
+    expect(gameState.objectStates.nurseryDoor).toMatchObject({ isOpen: false });
+
+    gameState = advanceGameClock(gameState, gameTuning.cyrusPushDoorOpenHoldDurationInMilliseconds / 2 + 100);
     expect(gameState.objectStates.nurseryDoor).toMatchObject({ isOpen: true });
-    expect(gameState.recentHappenings.at(-1)?.description).toBe("Cyrus pushed the nursery door open!");
+    expect(gameState.cyrusStatus.heldInteraction).toBeNull();
+    expect(gameState.recentHappenings.some((happening) => happening.description === "Cyrus pushed the nursery door open!")).toBe(
+      true,
+    );
     // He can't shut it again.
     expect(availableActions(gameState, "cyrus").some((action) => action.includes("Door"))).toBe(false);
   });
 
-  it("the parent opens and shuts a door with one press, and shutting it makes Cyrus start his pushing over", () => {
+  it("letting go of the push loses the progress, and the parent shutting the door stops him", () => {
     let gameState = createAwakeStateWithPlayersAt({ parent: inTheLivingRoomByTheNurseryDoor, cyrus: insideTheNurseryByItsDoor });
-    gameState = doInteraction(gameState, "cyrus", "pushDoorOpen", "nurseryDoor");
-    gameState = doInteraction(gameState, "cyrus", "pushDoorOpen", "nurseryDoor");
-    expect(gameState.objectStates.nurseryDoor).toMatchObject({ cyrusPushesRemaining: gameTuning.cyrusPushesToOpenADoor - 2 });
+    gameState = startHoldingInteraction(gameState, "cyrus", {
+      action: "pushDoorOpen",
+      targetIdentifier: "nurseryDoor",
+    }).gameState;
+    gameState = advanceGameClock(gameState, 3_000);
+    gameState = stopHoldingInteraction(gameState, "cyrus");
+    gameState = startHoldingInteraction(gameState, "cyrus", {
+      action: "pushDoorOpen",
+      targetIdentifier: "nurseryDoor",
+    }).gameState;
+    expect(gameState.cyrusStatus.heldInteraction?.millisecondsHeld).toBe(0);
 
+    // The parent opens it from the other side and, once he's clear, shuts it again with one press each.
     gameState = doInteraction(gameState, "parent", "openDoor", "nurseryDoor");
-    expect(gameState.objectStates.nurseryDoor).toMatchObject({ isOpen: true });
+    expect(gameState.objectStates.nurseryDoor).toEqual({ objectKind: "door", isOpen: true });
+    gameState = advanceGameClock(gameState, 100);
+    // Nothing left to push, so his hold is dropped.
+    expect(gameState.cyrusStatus.heldInteraction).toBeNull();
     gameState = { ...gameState, playerPositions: { ...gameState.playerPositions, cyrus: { x: 2, z: 8 } } };
     gameState = doInteraction(gameState, "parent", "closeDoor", "nurseryDoor");
-    expect(gameState.objectStates.nurseryDoor).toEqual({
-      objectKind: "door",
-      isOpen: false,
-      cyrusPushesRemaining: gameTuning.cyrusPushesToOpenADoor,
-    });
+    expect(gameState.objectStates.nurseryDoor).toEqual({ objectKind: "door", isOpen: false });
   });
 
   it("the parent can open a door with their hands full", () => {
@@ -145,9 +171,11 @@ describe("reaching across walls", () => {
       ],
     };
     expect(availableActions(gameState, "cyrus")).not.toContain("grabLooseItem:livingRoomCrayon");
-    for (let pushNumber = 0; pushNumber < gameTuning.cyrusPushesToOpenADoor; pushNumber += 1) {
-      gameState = doInteraction(gameState, "cyrus", "pushDoorOpen", "nurseryDoor");
-    }
+    gameState = startHoldingInteraction(gameState, "cyrus", {
+      action: "pushDoorOpen",
+      targetIdentifier: "nurseryDoor",
+    }).gameState;
+    gameState = advanceGameClock(gameState, gameTuning.cyrusPushDoorOpenHoldDurationInMilliseconds + 100);
     expect(availableActions(gameState, "cyrus")).toContain("grabLooseItem:livingRoomCrayon");
   });
 

@@ -10,17 +10,19 @@ import {
   looseItemHomeDefinitions,
 } from "../apartment/index.ts";
 import {
-  applyDoorAction,
   canReachWithoutGoingThroughWalls,
   climbCooldownKey,
   findDoorInteractions,
+  finishCyrusPushingDoorOpen,
   getDoItAgainCooldownRemaining,
+  setDoorOpen,
   slipCooldownKey,
   startDoItAgainCooldown,
 } from "./doors-and-climbing.ts";
 import {
   addRecentHappening,
   type GameState,
+  type HeldInteraction,
   type InteractiveObjectState,
   isCyrusTryingToEatSomething,
   type PlayerRole,
@@ -769,8 +771,10 @@ export function applyInteraction(
 
     case "openDoor":
     case "closeDoor":
-    case "pushDoorOpen":
-      return { gameState: applyDoorAction(gameState, requestedInteraction.action, targetIdentifier), wasApplied: true };
+      return {
+        gameState: setDoorOpen(gameState, targetIdentifier, requestedInteraction.action === "openDoor"),
+        wasApplied: true,
+      };
 
     case "climbOnto": {
       const objectDefinition = getInteractiveObjectDefinition(targetIdentifier);
@@ -838,6 +842,7 @@ export function applyInteraction(
 
     case "sootheCyrus":
     case "changeDiaper":
+    case "pushDoorOpen":
       // Never reached: hold-to-fill actions were turned away above.
       return { gameState, wasApplied: false };
   }
@@ -855,17 +860,30 @@ function findMatchingAvailableInteraction(
   );
 }
 
-/** The parent pressed and is holding the button on a hold-to-fill action. */
+function getHeldInteraction(gameState: GameState, role: PlayerRole): HeldInteraction | null {
+  return role === "parent" ? gameState.parentStatus.heldInteraction : gameState.cyrusStatus.heldInteraction;
+}
+
+function setHeldInteraction(gameState: GameState, role: PlayerRole, heldInteraction: HeldInteraction | null): GameState {
+  return role === "parent"
+    ? { ...gameState, parentStatus: { ...gameState.parentStatus, heldInteraction } }
+    : { ...gameState, cyrusStatus: { ...gameState.cyrusStatus, heldInteraction } };
+}
+
+/**
+ * A player pressed and is holding the button on a hold-to-fill action: the parent's chore
+ * steps, soothing and changing, or Cyrus pushing a door open.
+ */
 export function startHoldingInteraction(
   gameState: GameState,
   role: PlayerRole,
   requestedInteraction: InteractionRequest,
 ): { readonly gameState: GameState; readonly wasStarted: boolean } {
   const matchingAvailableInteraction = findMatchingAvailableInteraction(gameState, role, requestedInteraction);
-  if (role !== "parent" || matchingAvailableInteraction?.holdDurationInMilliseconds == null) {
+  if (matchingAvailableInteraction?.holdDurationInMilliseconds == null) {
     return { gameState, wasStarted: false };
   }
-  const alreadyHeld = gameState.parentStatus.heldInteraction;
+  const alreadyHeld = getHeldInteraction(gameState, role);
   if (
     alreadyHeld?.action === requestedInteraction.action &&
     alreadyHeld.targetIdentifier === requestedInteraction.targetIdentifier
@@ -873,58 +891,51 @@ export function startHoldingInteraction(
     return { gameState, wasStarted: true };
   }
   return {
-    gameState: {
-      ...gameState,
-      parentStatus: {
-        ...gameState.parentStatus,
-        heldInteraction: {
-          action: requestedInteraction.action,
-          targetIdentifier: requestedInteraction.targetIdentifier,
-          millisecondsHeld: 0,
-          millisecondsRequired: matchingAvailableInteraction.holdDurationInMilliseconds,
-        },
-      },
-    },
+    gameState: setHeldInteraction(gameState, role, {
+      action: requestedInteraction.action,
+      targetIdentifier: requestedInteraction.targetIdentifier,
+      millisecondsHeld: 0,
+      millisecondsRequired: matchingAvailableInteraction.holdDurationInMilliseconds,
+    }),
     wasStarted: true,
   };
 }
 
-/** The parent let go of the button (progress on a hold is lost if you let go early). */
+/** A player let go of the button (progress on a hold is lost if you let go early). */
 export function stopHoldingInteraction(gameState: GameState, role: PlayerRole): GameState {
-  if (role !== "parent" || gameState.parentStatus.heldInteraction === null) {
-    return gameState;
-  }
-  return { ...gameState, parentStatus: { ...gameState.parentStatus, heldInteraction: null } };
+  return getHeldInteraction(gameState, role) === null ? gameState : setHeldInteraction(gameState, role, null);
 }
 
 /**
- * Fills the parent's held progress bar. If what they're holding for stops being possible
- * (walked away, the carry ran out), the hold is cancelled.
+ * Fills each player's held progress bar. If what they're holding for stops being possible
+ * (walked away, the carry ran out, Cyrus got picked up), the hold is cancelled.
  */
 export function advanceHeldInteraction(gameState: GameState, elapsedMilliseconds: number): GameState {
-  const heldInteraction = gameState.parentStatus.heldInteraction;
-  if (heldInteraction === null) {
-    return gameState;
+  let updatedState = gameState;
+  for (const role of ["parent", "cyrus"] as const) {
+    const heldInteraction = getHeldInteraction(updatedState, role);
+    if (heldInteraction === null) {
+      continue;
+    }
+    const stillAvailable = findMatchingAvailableInteraction(updatedState, role, {
+      action: heldInteraction.action as InteractionAction,
+      targetIdentifier: heldInteraction.targetIdentifier,
+    });
+    if (!stillAvailable) {
+      updatedState = stopHoldingInteraction(updatedState, role);
+      continue;
+    }
+    const millisecondsHeld = heldInteraction.millisecondsHeld + elapsedMilliseconds;
+    updatedState =
+      millisecondsHeld < heldInteraction.millisecondsRequired
+        ? setHeldInteraction(updatedState, role, { ...heldInteraction, millisecondsHeld })
+        : completeHeldInteraction(
+            stopHoldingInteraction(updatedState, role),
+            heldInteraction.action as InteractionAction,
+            heldInteraction.targetIdentifier,
+          );
   }
-  const stillAvailable = findMatchingAvailableInteraction(gameState, "parent", {
-    action: heldInteraction.action as InteractionAction,
-    targetIdentifier: heldInteraction.targetIdentifier,
-  });
-  if (!stillAvailable) {
-    return stopHoldingInteraction(gameState, "parent");
-  }
-  const millisecondsHeld = heldInteraction.millisecondsHeld + elapsedMilliseconds;
-  if (millisecondsHeld < heldInteraction.millisecondsRequired) {
-    return {
-      ...gameState,
-      parentStatus: { ...gameState.parentStatus, heldInteraction: { ...heldInteraction, millisecondsHeld } },
-    };
-  }
-  return completeHeldInteraction(
-    stopHoldingInteraction(gameState, "parent"),
-    heldInteraction.action as InteractionAction,
-    heldInteraction.targetIdentifier,
-  );
+  return updatedState;
 }
 
 function completeHeldInteraction(
@@ -935,6 +946,8 @@ function completeHeldInteraction(
   switch (completedAction) {
     case "doTaskStep":
       return completeTaskStep(gameState, Number(targetIdentifier));
+    case "pushDoorOpen":
+      return targetIdentifier ? finishCyrusPushingDoorOpen(gameState, targetIdentifier) : gameState;
     case "sootheCyrus":
       return addRecentHappening(
         changeParentSanity(

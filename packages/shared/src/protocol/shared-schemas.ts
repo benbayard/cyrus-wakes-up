@@ -22,8 +22,18 @@ export const floorPositionSchema = z.object({
 export const interactiveObjectStateSchema = z.discriminatedUnion("objectKind", [
   z.object({ objectKind: z.literal("openable"), isOpen: z.boolean(), isLocked: z.boolean() }),
   z.object({ objectKind: z.literal("tippable"), tippableStatus: z.enum(["onSurface", "onFloor", "cleanedUp"]) }),
-  z.object({ objectKind: z.literal("door"), isOpen: z.boolean(), cyrusPushesRemaining: z.number().int().nonnegative() }),
+  z.object({ objectKind: z.literal("door"), isOpen: z.boolean() }),
 ]);
+
+/** A hold-to-fill action in progress (either player). */
+const heldInteractionSchema = z
+  .object({
+    action: z.string(),
+    targetIdentifier: z.string().nullable(),
+    millisecondsHeld: z.number().nonnegative(),
+    millisecondsRequired: z.number().positive(),
+  })
+  .nullable();
 
 export const looseItemWhereaboutsSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("onFloor"), position: floorPositionSchema }),
@@ -110,19 +120,13 @@ export const gameStateSchema = z.object({
         position: floorPositionSchema,
       })
       .nullable(),
+    heldInteraction: heldInteractionSchema,
   }),
   parentStatus: z.object({
     carryMillisecondsRemaining: z.number().nullable(),
     pickUpCooldownMillisecondsRemaining: z.number().nonnegative(),
     isCurrentCarryAFreeRescue: z.boolean(),
-    heldInteraction: z
-      .object({
-        action: z.string(),
-        targetIdentifier: z.string().nullable(),
-        millisecondsHeld: z.number().nonnegative(),
-        millisecondsRequired: z.number().positive(),
-      })
-      .nullable(),
+    heldInteraction: heldInteractionSchema,
     carriedLooseItemIdentifier: z.string().nullable(),
     powerUpSlots: z.array(powerUpSlotSchema.nullable()).readonly(),
   }),

@@ -65,9 +65,10 @@ export const gameTuning = {
 
   /**
    * Doors: the parent opens or shuts one with a single press. Cyrus can't reach the
-   * handle, so he has to push a shut door this many times to get it open.
+   * handle, so he has to hold his button and push a shut door this long to get it open
+   * (letting go loses the progress, like the parent's chores).
    */
-  cyrusPushesToOpenADoor: 8,
+  cyrusPushDoorOpenHoldDurationInMilliseconds: 4_000,
 
   /** "Pick up Cyrus" is a parent ability: how long they can hold him, and the wait before they can again. */
   parentMaximumCarryDurationInMilliseconds: 8_000,
