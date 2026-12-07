@@ -148,5 +148,7 @@ describe("chaos bot invariants (property-based)", () => {
       }),
       { numRuns: 300 },
     );
-  });
+    // 300 full rounds take about 3 s on a laptop but over 5 s on GitHub's smaller CI machines,
+    // so this test gets its own longer limit instead of the 5 s default.
+  }, 30_000);
 });
