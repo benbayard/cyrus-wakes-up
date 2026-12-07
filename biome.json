@@ -1,7 +1,17 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": ["**", "!**/dist", "!**/.wrangler", "!**/worker-configuration.d.ts", "!**/playwright-report", "!**/test-results"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/.wrangler",
+      "!**/worker-configuration.d.ts",
+      "!**/playwright-report",
+      "!**/test-results",
+      "!.agents",
+      "!.claude",
+      "!skills-lock.json"
+    ]
   },
   "formatter": { "indentStyle": "space", "lineWidth": 130 },
   "linter": {
