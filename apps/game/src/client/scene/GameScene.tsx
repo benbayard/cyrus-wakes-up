@@ -45,8 +45,34 @@ function getCyrusDrawingHeight(gameState: GameState | null): number {
   return getCyrusStandingHeight(gameState.cyrusStatus.climbingObjectIdentifier);
 }
 
-/** The other player is drawn this far in the past so there are always two samples to blend between. */
-const remotePlayerInterpolationDelayInMilliseconds = 100;
+/**
+ * The other player is drawn a little in the past, so there are always two samples to blend
+ * between. Normally 100 ms; if their samples are arriving further apart (a slow phone, party
+ * Wi-Fi), the delay grows to 1.5× the gap between them (up to 250 ms), so they still glide
+ * instead of stopping and jumping. It eases between values so the drawing never lurches.
+ */
+const remotePlayerInterpolationDelayRange = { minimumInMilliseconds: 100, maximumInMilliseconds: 250 };
+let currentRemotePlayerInterpolationDelayInMilliseconds = remotePlayerInterpolationDelayRange.minimumInMilliseconds;
+
+function updateRemotePlayerInterpolationDelay(): number {
+  const recentSamples = liveMovementState.remotePlayerPositionSamples.slice(-6);
+  const firstRecentSample = recentSamples[0];
+  const lastRecentSample = recentSamples.at(-1);
+  if (firstRecentSample && lastRecentSample && recentSamples.length >= 3) {
+    const averageGapInMilliseconds =
+      (lastRecentSample.receivedAtMilliseconds - firstRecentSample.receivedAtMilliseconds) / (recentSamples.length - 1);
+    // A long gap usually means they stood still (positions are only sent when they change): don't count it.
+    if (averageGapInMilliseconds < 500) {
+      const targetDelay = Math.min(
+        remotePlayerInterpolationDelayRange.maximumInMilliseconds,
+        Math.max(remotePlayerInterpolationDelayRange.minimumInMilliseconds, averageGapInMilliseconds * 1.5),
+      );
+      currentRemotePlayerInterpolationDelayInMilliseconds +=
+        (targetDelay - currentRemotePlayerInterpolationDelayInMilliseconds) * 0.05;
+    }
+  }
+  return currentRemotePlayerInterpolationDelayInMilliseconds;
+}
 
 export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
   const opponentRole: PlayerRole = myRole === "parent" ? "cyrus" : "parent";
@@ -151,6 +177,17 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
       liveMovementState.localPlayerHeadingInRadians = Math.atan2(-movementVector.x, movementVector.y);
     }
 
+    // Carried, Cyrus's phone doesn't steer: he rides in the parent's arms, drawn at the same
+    // smoothly blended spot as the parent beside him (snapping to each server update instead
+    // made him judder ten times a second and slip out of their arms).
+    if (myRole === "cyrus" && latestGameState?.cyrusStatus.isBeingCarried) {
+      const carryingParentPose = getInterpolatedRemotePlayerPose();
+      if (carryingParentPose) {
+        liveMovementState.localPlayerPosition = carryingParentPose.position;
+        liveMovementState.localPlayerHeadingInRadians = carryingParentPose.headingInRadians;
+      }
+    }
+
     const avatarGroup = avatarGroupRef.current;
     if (avatarGroup) {
       avatarGroup.position.set(
@@ -192,15 +229,49 @@ function LocallyControlledPlayer({ myRole }: { readonly myRole: PlayerRole }) {
   );
 }
 
-/** Draws the other player smoothly by blending between the two network samples around "now minus 100 ms". */
+/**
+ * Where to draw the other player right now: blended between the two network samples around
+ * "now minus 100 ms", so they glide instead of jumping ten times a second.
+ */
+function getInterpolatedRemotePlayerPose(): { readonly position: FloorPosition; readonly headingInRadians: number } | null {
+  const samples = liveMovementState.remotePlayerPositionSamples;
+  const newestSample = samples.at(-1);
+  if (!newestSample) {
+    return null;
+  }
+  const renderTimeInMilliseconds = performance.now() - updateRemotePlayerInterpolationDelay();
+  let olderSample = samples[0] ?? newestSample;
+  let newerSample = newestSample;
+  for (let sampleIndex = samples.length - 1; sampleIndex > 0; sampleIndex -= 1) {
+    const candidateOlderSample = samples[sampleIndex - 1];
+    const candidateNewerSample = samples[sampleIndex];
+    if (candidateOlderSample && candidateNewerSample && candidateOlderSample.receivedAtMilliseconds <= renderTimeInMilliseconds) {
+      olderSample = candidateOlderSample;
+      newerSample = candidateNewerSample;
+      break;
+    }
+  }
+  const sampleSpanInMilliseconds = newerSample.receivedAtMilliseconds - olderSample.receivedAtMilliseconds;
+  const blendFraction =
+    sampleSpanInMilliseconds > 0
+      ? Math.min(1, Math.max(0, (renderTimeInMilliseconds - olderSample.receivedAtMilliseconds) / sampleSpanInMilliseconds))
+      : 1;
+  return {
+    position: {
+      x: olderSample.position.x + (newerSample.position.x - olderSample.position.x) * blendFraction,
+      z: olderSample.position.z + (newerSample.position.z - olderSample.position.z) * blendFraction,
+    },
+    headingInRadians: newerSample.headingInRadians,
+  };
+}
+
+/** Draws the other player smoothly (see getInterpolatedRemotePlayerPose). */
 function InterpolatedRemotePlayer({ opponentRole }: { readonly opponentRole: PlayerRole }) {
   const avatarGroupRef = useRef<Group>(null);
 
   useFrame(() => {
     const avatarGroup = avatarGroupRef.current;
-    const samples = liveMovementState.remotePlayerPositionSamples;
-    const newestSample = samples.at(-1);
-    if (!avatarGroup || !newestSample) {
+    if (!avatarGroup) {
       return;
     }
     const latestGameState = useGameClientStore.getState().latestGameState;
@@ -214,33 +285,16 @@ function InterpolatedRemotePlayer({ opponentRole }: { readonly opponentRole: Pla
       avatarGroup.rotation.y = liveMovementState.localPlayerHeadingInRadians;
       return;
     }
-    const renderTimeInMilliseconds = performance.now() - remotePlayerInterpolationDelayInMilliseconds;
-    let olderSample = samples[0] ?? newestSample;
-    let newerSample = newestSample;
-    for (let sampleIndex = samples.length - 1; sampleIndex > 0; sampleIndex -= 1) {
-      const candidateOlderSample = samples[sampleIndex - 1];
-      const candidateNewerSample = samples[sampleIndex];
-      if (
-        candidateOlderSample &&
-        candidateNewerSample &&
-        candidateOlderSample.receivedAtMilliseconds <= renderTimeInMilliseconds
-      ) {
-        olderSample = candidateOlderSample;
-        newerSample = candidateNewerSample;
-        break;
-      }
+    const remotePose = getInterpolatedRemotePlayerPose();
+    if (!remotePose) {
+      return;
     }
-    const sampleSpanInMilliseconds = newerSample.receivedAtMilliseconds - olderSample.receivedAtMilliseconds;
-    const blendFraction =
-      sampleSpanInMilliseconds > 0
-        ? Math.min(1, Math.max(0, (renderTimeInMilliseconds - olderSample.receivedAtMilliseconds) / sampleSpanInMilliseconds))
-        : 1;
     avatarGroup.position.set(
-      olderSample.position.x + (newerSample.position.x - olderSample.position.x) * blendFraction,
+      remotePose.position.x,
       opponentRole === "cyrus" ? getCyrusDrawingHeight(latestGameState) : 0,
-      olderSample.position.z + (newerSample.position.z - olderSample.position.z) * blendFraction,
+      remotePose.position.z,
     );
-    avatarGroup.rotation.y = newerSample.headingInRadians;
+    avatarGroup.rotation.y = remotePose.headingInRadians;
   });
 
   return (

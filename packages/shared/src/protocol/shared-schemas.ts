@@ -126,6 +126,7 @@ export const gameStateSchema = z.object({
     carryMillisecondsRemaining: z.number().nullable(),
     pickUpCooldownMillisecondsRemaining: z.number().nonnegative(),
     isCurrentCarryAFreeRescue: z.boolean(),
+    ticketTimersPausedMillisecondsRemaining: z.number().nonnegative(),
     heldInteraction: heldInteractionSchema,
     carriedLooseItemIdentifier: z.string().nullable(),
     powerUpSlots: z.array(powerUpSlotSchema.nullable()).readonly(),

@@ -34,10 +34,11 @@ const contextButtonKeyCode = "KeyE";
 const arcKeyCodesInOrder = ["Space", "Digit1", "Digit2", "Digit3"] as const;
 const arcKeyLabelsInOrder = ["␣", "1", "2", "3"] as const;
 
-/** How often a held-down context button checks whether its hold needs restarting (≥ 2 snapshots). */
-const resumeHoldCheckIntervalInMilliseconds = 250;
-/** After sending a hold start, wait this long for the server to confirm before trying again. */
-const resumeHoldGraceInMilliseconds = 1_200;
+/**
+ * A second tap this soon after starting a timed action counts as "stop", even before the
+ * server's snapshot shows the action going (about a round trip plus a snapshot).
+ */
+const timedActionStartGraceInMilliseconds = 600;
 
 const describeAbilityButtonsForComparison = (abilityButtons: readonly AbilityButtonView[]) =>
   abilityButtons
@@ -141,90 +142,57 @@ function useCyrusArcButtons() {
 }
 
 /**
- * The big button: whatever is in reach. Hold-to-fill actions (soothing, changing, most chores)
- * keep going while the thumb (or E) stays down, and restart by themselves after a hiccup.
+ * The big button: whatever is in reach. Timed actions (soothing, changing, chore steps,
+ * Cyrus pushing a door) start with one tap and fill their progress bar by themselves; while
+ * one is going the button reads "Stop", and another tap stops it. Nothing needs holding down.
  */
 function ContextActionButton({ myRole }: { readonly myRole: PlayerRole }) {
   const actionButtonView = usePolledValue(
     () => {
       const gameStateFromThisPhone = getGameStateFromThisPhonesPointOfView(myRole);
       return gameStateFromThisPhone
-        ? describeActionButton(getBestInteractionForSlot(myRole, "contextButton"), gameStateFromThisPhone)
+        ? describeActionButton(getBestInteractionForSlot(myRole, "contextButton"), gameStateFromThisPhone, myRole)
         : null;
     },
-    (view) => (view ? `${view.icon}:${view.label}:${view.state}:${view.isHoldAction}` : "none"),
+    (view) => (view ? `${view.icon}:${view.label}:${view.state}` : "none"),
   );
-  const isHoldingRef = useRef(false);
-  /** True while the finger (or E) is down, whether or not a hold actually started. */
-  const isButtonDownRef = useRef(false);
-  const lastHoldStartSentAtRef = useRef(0);
+  /** When we last asked the server to start a timed action (its snapshot may not have caught up yet). */
+  const lastTimedActionStartSentAtRef = useRef(Number.NEGATIVE_INFINITY);
 
-  const startPress = () => {
-    isButtonDownRef.current = true;
-    lastHoldStartSentAtRef.current = performance.now();
-    isHoldingRef.current = pressInteraction(getBestInteractionForSlot(myRole, "contextButton"));
-  };
-  const endPress = () => {
-    isButtonDownRef.current = false;
-    if (isHoldingRef.current) {
+  const tapButton = () => {
+    const latestGameState = useGameClientStore.getState().latestGameState;
+    const myTimedActionInProgress =
+      myRole === "parent" ? latestGameState?.parentStatus.heldInteraction : latestGameState?.cyrusStatus.heldInteraction;
+    // A tap straight after starting counts as "stop" too, before the server's snapshot shows it going.
+    const justStartedOne = performance.now() - lastTimedActionStartSentAtRef.current < timedActionStartGraceInMilliseconds;
+    if (myTimedActionInProgress != null || justStartedOne) {
       sendStopHoldingInteraction();
-      isHoldingRef.current = false;
+      lastTimedActionStartSentAtRef.current = Number.NEGATIVE_INFINITY;
+      return;
+    }
+    const didStartATimedAction = pressInteraction(getBestInteractionForSlot(myRole, "contextButton"));
+    if (didStartATimedAction) {
+      lastTimedActionStartSentAtRef.current = performance.now();
     }
   };
 
-  // Keep holding through hiccups: if the button is still down but the server isn't counting a
-  // hold (you pressed before you were in reach, drifted out and back, or Cyrus's cry broke it
-  // off), start the hold again as soon as a hold action is in reach. Taps are never repeated.
-  useEffect(() => {
-    const resumeTimer = setInterval(() => {
-      if (!isButtonDownRef.current) {
-        return;
-      }
-      const latestGameState = useGameClientStore.getState().latestGameState;
-      const myHeldInteraction =
-        myRole === "parent" ? latestGameState?.parentStatus.heldInteraction : latestGameState?.cyrusStatus.heldInteraction;
-      const serverIsCountingAHold = myHeldInteraction != null;
-      const interactionInReach = getBestInteractionForSlot(myRole, "contextButton");
-      // Give the server time to answer the last start (a round trip plus a snapshot) before
-      // sending another, or a slow connection would keep restarting the hold from zero.
-      const hasRecentlySentAStart = performance.now() - lastHoldStartSentAtRef.current < resumeHoldGraceInMilliseconds;
-      const isHoldAction =
-        interactionInReach?.holdDurationInMilliseconds != null && interactionInReach.holdDurationInMilliseconds > 0;
-      if (!serverIsCountingAHold && !hasRecentlySentAStart && isHoldAction) {
-        lastHoldStartSentAtRef.current = performance.now();
-        isHoldingRef.current = pressInteraction(interactionInReach);
-      }
-    }, resumeHoldCheckIntervalInMilliseconds);
-    return () => clearInterval(resumeTimer);
-  }, [myRole]);
-
-  // Keyboard: E presses (and, for hold actions, holds) the context button. Auto-repeat is ignored.
-  const pressHandlersRef = useRef({ startPress, endPress });
-  pressHandlersRef.current = { startPress, endPress };
+  // Keyboard: E taps the context button. Auto-repeat is ignored, so holding E doesn't toggle on and off.
+  const tapButtonRef = useRef(tapButton);
+  tapButtonRef.current = tapButton;
   useEffect(() => {
     const handleKeyDown = (keyboardEvent: KeyboardEvent) => {
       if (keyboardEvent.code === contextButtonKeyCode && !keyboardEvent.repeat) {
-        pressHandlersRef.current.startPress();
-      }
-    };
-    const handleKeyUp = (keyboardEvent: KeyboardEvent) => {
-      if (keyboardEvent.code === contextButtonKeyCode) {
-        pressHandlersRef.current.endPress();
+        tapButtonRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-    };
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   const view = actionButtonView ?? {
     icon: "hands" as const,
     label: "Nothing in reach",
     state: "idle" as const,
-    isHoldAction: false,
   };
   return (
     <ActionButton
@@ -232,11 +200,9 @@ function ContextActionButton({ myRole }: { readonly myRole: PlayerRole }) {
       icon={view.icon}
       label={view.label}
       state={view.state}
-      isHoldAction={view.isHoldAction}
       keyboardKey="E"
       testIdentifier="context-button"
-      onPressStart={startPress}
-      onPressEnd={endPress}
+      onPressStart={tapButton}
     />
   );
 }

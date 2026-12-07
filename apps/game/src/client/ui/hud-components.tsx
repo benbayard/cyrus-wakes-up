@@ -246,6 +246,7 @@ export function TaskTicket({
   rewardIcon,
   rewardName,
   isRunningOut,
+  isPaused = false,
   sanityGainText,
   sanityLossText,
 }: {
@@ -257,12 +258,17 @@ export function TaskTicket({
   readonly rewardIcon: IconName;
   readonly rewardName: string;
   readonly isRunningOut: boolean;
+  /** Its timer is stopped for a moment while the parent goes to Cyrus (crying, a dirty diaper). */
+  readonly isPaused?: boolean;
   /** The stakes: "+10" sanity for finishing, "−10" for letting it run out. */
   readonly sanityGainText: string;
   readonly sanityLossText: string;
 }) {
   return (
-    <div className={`ui-task-ticket${isRunningOut ? " ui-task-ticket-running-out" : ""}`} data-testid="task-ticket">
+    <div
+      className={`ui-task-ticket${isRunningOut && !isPaused ? " ui-task-ticket-running-out" : ""}${isPaused ? " ui-task-ticket-paused" : ""}`}
+      data-testid="task-ticket"
+    >
       <div className="ui-task-ticket-row">
         <div className="ui-task-ticket-icon-tile">
           <Icon name={icon} size={16} strokeWidth={2.2} />
@@ -277,17 +283,24 @@ export function TaskTicket({
           <Icon name={rewardIcon} size={13} strokeWidth={2.4} label={`Earns ${rewardName}`} />
         </div>
       </div>
-      {/* Every chore spells out what it does to the parent's sanity, both ways. */}
-      <div className="ui-task-ticket-stakes" data-testid="ticket-stakes">
-        <span className="ui-task-ticket-stake ui-task-ticket-stake-gain">
-          <Icon name="heart" size={10} strokeWidth={3} />
-          {sanityGainText} sanity
-        </span>
-        <span className="ui-task-ticket-stake ui-task-ticket-stake-loss">
-          <Icon name="heart" size={10} strokeWidth={3} />
-          {sanityLossText} if missed
-        </span>
-      </div>
+      {/* Every chore spells out what it does to the parent's sanity, both ways; while its timer
+          is paused for Cyrus, that line says so instead. */}
+      {isPaused ? (
+        <div className="ui-task-ticket-paused-pill" data-testid="ticket-paused">
+          Paused: go to Cyrus
+        </div>
+      ) : (
+        <div className="ui-task-ticket-stakes" data-testid="ticket-stakes">
+          <span className="ui-task-ticket-stake ui-task-ticket-stake-gain">
+            <Icon name="heart" size={10} strokeWidth={3} />
+            {sanityGainText} sanity
+          </span>
+          <span className="ui-task-ticket-stake ui-task-ticket-stake-loss">
+            <Icon name="heart" size={10} strokeWidth={3} />
+            {sanityLossText} if missed
+          </span>
+        </div>
+      )}
       <div
         className={`ui-task-ticket-timer${timeFractionRemaining < 0.3 ? " ui-task-ticket-timer-low" : ""}`}
         style={{ width: `${Math.max(0, Math.min(1, timeFractionRemaining)) * 100}%` }}
@@ -410,29 +423,25 @@ export type ActionButtonState = "ready" | "emergency" | "idle";
 /**
  * The big round context button: whatever is in reach ("Soothe", "Put away", "Fish it out!").
  * Role-coloured when ready, coral and ringed in an emergency, a faint dashed outline when
- * nothing is in reach. Supports holding (press start / press end) for hold-to-fill actions.
+ * nothing is in reach. One tap does it: timed actions start on a tap and are stopped by
+ * another (the button reads "Stop" while one is going).
  */
 export function ActionButton({
   playerRole: role,
   icon,
   label,
   state,
-  isHoldAction = false,
   keyboardKey,
   testIdentifier,
   onPressStart,
-  onPressEnd,
 }: {
   readonly playerRole: PlayerRole;
   readonly icon: IconName;
   readonly label: string;
   readonly state: ActionButtonState;
-  /** Hold-to-fill actions get a small "Hold" tag so players don't just tap. */
-  readonly isHoldAction?: boolean;
   readonly keyboardKey?: string;
   readonly testIdentifier?: string;
   readonly onPressStart?: () => void;
-  readonly onPressEnd?: () => void;
 }) {
   return (
     <button
@@ -440,16 +449,12 @@ export function ActionButton({
       className={`ui-action-button ui-action-button-${state} ui-role-${role}`}
       data-testid={testIdentifier}
       onPointerDown={(pointerEvent: ReactPointerEvent<HTMLButtonElement>) => {
+        // Act on touch-down (no waiting for the finger to lift): the game feels quicker.
         pointerEvent.preventDefault();
-        // Keep receiving the release even if the thumb slides off the button.
-        pointerEvent.currentTarget.setPointerCapture(pointerEvent.pointerId);
         onPressStart?.();
       }}
-      onPointerUp={() => onPressEnd?.()}
-      onPointerCancel={() => onPressEnd?.()}
     >
-      {isHoldAction && <span className="ui-action-button-hold-tag">Hold</span>}
-      <Icon name={icon} size={isHoldAction ? 28 : 32} strokeWidth={2.3} />
+      <Icon name={icon} size={32} strokeWidth={2.3} />
       <span className="ui-action-button-label">{label}</span>
       {keyboardKey && <kbd className="ui-keyboard-hint ui-keyboard-hint-side">{keyboardKey}</kbd>}
     </button>

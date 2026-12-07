@@ -647,7 +647,7 @@ function GalleryComponents() {
       <GallerySection title="Action button · 108px">
         <div className="ui-gallery-row ui-gallery-row-spaced">
           <Labelled caption="Parent">
-            <ActionButton playerRole="parent" icon="heart" label="Hold to soothe" state="ready" />
+            <ActionButton playerRole="parent" icon="heart" label="Soothe" state="ready" />
           </Labelled>
           <Labelled caption="Cyrus">
             <ActionButton playerRole="cyrus" icon="climb" label="Climb" state="ready" />

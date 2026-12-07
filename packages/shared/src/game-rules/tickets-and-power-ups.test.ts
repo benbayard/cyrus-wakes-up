@@ -93,7 +93,7 @@ describe("task tickets", () => {
       besideTheSink,
     );
     const fillStep = getAvailableInteractions(gameState, "parent").find((interaction) => interaction.action === "doTaskStep");
-    expect(fillStep).toMatchObject({ buttonLabel: "Hold: Fill bottle", holdDurationInMilliseconds: 1_500 });
+    expect(fillStep).toMatchObject({ buttonLabel: "Fill bottle", holdDurationInMilliseconds: 1_500 });
 
     gameState = startHoldingInteraction(gameState, "parent", { action: "doTaskStep", targetIdentifier: "1" }).gameState;
     gameState = advanceGameClock(gameState, 1_600);
@@ -223,5 +223,26 @@ describe("what each power-up does", () => {
     }
     expect(gameState.cyrusStatus.containment).toBeNull();
     expect(activateCyrusAbility(gameState, "wriggle").wasUsed).toBe(false);
+  });
+});
+
+describe("the parent's chores wait while Cyrus needs them", () => {
+  it("crying or a dirty diaper stops every open chore's timer for a moment", () => {
+    let gameState = advanceGameClock(
+      startRound(createInitialGameState({ randomSeed: 3 })),
+      gameTuning.tidyUpRushDurationInMilliseconds + 6_000,
+    );
+    const openTicket = gameState.taskTickets[0];
+    expect(openTicket).toBeDefined();
+    const timeLeftBeforeTheCry = openTicket!.millisecondsRemaining;
+    gameState = activateCyrusAbility(gameState, "cry").gameState;
+    expect(gameState.parentStatus.ticketTimersPausedMillisecondsRemaining).toBe(
+      gameTuning.ticketTimersPauseWhenCyrusNeedsTheParentInMilliseconds,
+    );
+    gameState = advanceGameClock(gameState, gameTuning.ticketTimersPauseWhenCyrusNeedsTheParentInMilliseconds - 100);
+    expect(gameState.taskTickets[0]?.millisecondsRemaining).toBe(timeLeftBeforeTheCry);
+    gameState = advanceGameClock(gameState, 200);
+    gameState = advanceGameClock(gameState, 1_000);
+    expect(gameState.taskTickets[0]?.millisecondsRemaining).toBeLessThan(timeLeftBeforeTheCry);
   });
 });

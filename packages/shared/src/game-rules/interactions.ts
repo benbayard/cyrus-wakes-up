@@ -10,6 +10,7 @@ import {
   looseItemHomeDefinitions,
 } from "../apartment/index.ts";
 import {
+  canCyrusHurtHimselfWithItemYet,
   canReachWithoutGoingThroughWalls,
   climbCooldownKey,
   findDoorInteractions,
@@ -317,7 +318,11 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
       continue;
     }
     // Small things go in his mouth; bigger mess on the floor is for sliding about in (see mess-hazards.ts).
-    if (getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth) {
+    // Not a toy he's only just been carrying about, though: that has to sit a while first.
+    if (
+      getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth &&
+      canCyrusHurtHimselfWithItemYet(gameState, looseItem.looseItemIdentifier)
+    ) {
       availableInteractions.push({
         action: "grabLooseItem",
         targetIdentifier: looseItem.looseItemIdentifier,
@@ -329,8 +334,15 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
   }
   for (const mess of listMessesOnTheFloor(gameState)) {
     const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, mess.position);
-    // Just slid about in this one? Not again for a while.
-    if (distanceInMetres <= reach && getDoItAgainCooldownRemaining(gameState, slipCooldownKey(mess.messKey)) <= 0) {
+    // Just slid about in this one, or only just dropped it there himself? Not yet.
+    const messLooseItemIdentifier = mess.messKey.startsWith("looseItem:") ? mess.messKey.slice("looseItem:".length) : null;
+    const isFreshlyCarriedMess =
+      messLooseItemIdentifier !== null && !canCyrusHurtHimselfWithItemYet(gameState, messLooseItemIdentifier);
+    if (
+      distanceInMetres <= reach &&
+      !isFreshlyCarriedMess &&
+      getDoItAgainCooldownRemaining(gameState, slipCooldownKey(mess.messKey)) <= 0
+    ) {
       availableInteractions.push({
         action: "slideInMess",
         targetIdentifier: mess.messKey,
@@ -386,7 +398,7 @@ function findTaskStepInteractions(gameState: GameState): InteractionCandidate[] 
       {
         action: "doTaskStep",
         targetIdentifier: String(taskTicket.ticketNumber),
-        buttonLabel: holdDurationInMilliseconds > 0 ? `Hold: ${nextStep.buttonLabel}` : nextStep.buttonLabel,
+        buttonLabel: nextStep.buttonLabel,
         distanceInMetres,
         priority: ordinaryPriority,
         ...(holdDurationInMilliseconds > 0 ? { holdDurationInMilliseconds } : {}),
@@ -413,7 +425,7 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
     availableInteractions.push({
       action: "sootheCyrus",
       targetIdentifier: null,
-      buttonLabel: "Hold to soothe",
+      buttonLabel: "Soothe Cyrus",
       distanceInMetres: distanceToCyrus,
       priority: emergencyPriority,
       holdDurationInMilliseconds: gameTuning.sootheHoldDurationInMilliseconds,
@@ -431,7 +443,7 @@ function findParentInteractionsWithCyrus(gameState: GameState): InteractionCandi
     availableInteractions.push({
       action: "changeDiaper",
       targetIdentifier: null,
-      buttonLabel: "Hold to change",
+      buttonLabel: "Change his diaper",
       distanceInMetres: 0,
       priority: emergencyPriority,
       holdDurationInMilliseconds: gameTuning.diaperChangeHoldDurationInMilliseconds,

@@ -184,6 +184,11 @@ export interface ParentStatus {
    */
   readonly isCurrentCarryAFreeRescue: boolean;
   readonly heldInteraction: HeldInteraction | null;
+  /**
+   * How much longer the open chores' timers are stopped for, because Cyrus started crying
+   * or filled his diaper and the parent has to go to him first. 0 when they're running.
+   */
+  readonly ticketTimersPausedMillisecondsRemaining: number;
   /** The loose item in the parent's hands (taking it home), if any. Hands full means no chores and no picking up Cyrus. */
   readonly carriedLooseItemIdentifier: string | null;
   /** Slots 1, 2, 3. Empty slots are null. */
@@ -312,6 +317,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
       pickUpCooldownMillisecondsRemaining: 0,
       isCurrentCarryAFreeRescue: false,
       heldInteraction: null,
+      ticketTimersPausedMillisecondsRemaining: 0,
       carriedLooseItemIdentifier: null,
       powerUpSlots: Array.from({ length: gameTuning.parentPowerUpSlotCount }, () => null),
     },

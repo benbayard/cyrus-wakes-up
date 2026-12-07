@@ -163,6 +163,7 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
                   rewardIcon={ticket.rewardIcon}
                   rewardName={ticket.rewardName}
                   isRunningOut={ticket.isRunningOut}
+                  isPaused={ticket.isPaused}
                   sanityGainText={ticket.sanityGainText}
                   sanityLossText={ticket.sanityLossText}
                 />

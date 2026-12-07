@@ -178,15 +178,17 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
 
   await cyrusPhone.keyboard.press("Space");
   await expect(parentPhone.getByTestId("crying-alert")).toBeVisible();
-  await expect(parentPhone.getByTestId("crying-alert")).toContainText("Go find him");
+  await expect(parentPhone.getByTestId("crying-alert")).toContainText("Go to him");
   // While he cries the Cry button is greyed out again (he's already crying).
   await expect(cyrusPhone.getByTestId("ability-button-cry")).toHaveAttribute("aria-disabled", "true");
 
-  // The parent walks over and holds E until Cyrus calms down.
+  // The parent walks over and taps E once: soothing fills its bar by itself, and the button
+  // reads "Stop" while it does.
   const cyrusPosition = await driver.getLocalPlayerPosition(cyrusPhone);
   await walkTo(parentPhone, cyrusPosition, 0.6);
   await expect(parentPhone.getByTestId("context-button")).toContainText("Soothe");
-  await parentPhone.keyboard.down("KeyE");
+  await parentPhone.keyboard.press("KeyE");
+  await expect(parentPhone.getByTestId("context-button")).toContainText("Stop");
   // Optional: a picture of the labelled progress bar over the parent's head, for checking by eye.
   if (process.env.HUD_SCREENSHOT_FOLDER) {
     await expect(parentPhone.getByTestId("progress-over-parent")).toBeVisible({ timeout: 5_000 });
@@ -194,10 +196,9 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
     await cyrusPhone.screenshot({ path: `${process.env.HUD_SCREENSHOT_FOLDER}/4-cyrus-sees-soothing.png` });
   }
   await expect(parentPhone.getByTestId("crying-alert")).toBeHidden({ timeout: 5_000 });
-  await parentPhone.keyboard.up("KeyE");
   await expect(cyrusPhone.getByTestId("happenings-feed")).toContainText("Cyrus is calm again");
 
-  // Then the parent finishes a step of a task ticket: walk to the station, hold E. (Earning a
+  // Then the parent finishes a step of a task ticket: walk to the station, tap E. (Earning a
   // whole ticket's power-up is covered by the rule tests; on the slow, GPU-less test machine a
   // full multi-station ticket often runs out first.) If the oldest ticket expires on the way,
   // try the next one.
@@ -218,7 +219,7 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
       continue;
     }
     await walkTo(parentPhone, nextStep.standingSpot, 0.35);
-    await parentPhone.keyboard.down("KeyE");
+    await parentPhone.keyboard.press("KeyE");
     // Done when this ticket's step count goes up (or the ticket completes and pays out).
     const outcome = await parentPhone
       .waitForFunction(
@@ -238,7 +239,10 @@ test("Cyrus cries with Space, the parent soothes him with E, then finishes a tas
       )
       .then((handle) => handle.jsonValue())
       .catch(() => "timedOut");
-    await parentPhone.keyboard.up("KeyE");
+    // A step still going (its ticket ran out from under it) is stopped with another tap.
+    if ((await driver.getGameState(parentPhone))?.parentStatus.heldInteraction) {
+      await parentPhone.keyboard.press("KeyE");
+    }
     hasFinishedATaskStep = outcome === "finished";
   }
   expect(hasFinishedATaskStep, "the parent finished a task step").toBe(true);

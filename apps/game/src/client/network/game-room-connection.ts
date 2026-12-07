@@ -62,6 +62,11 @@ export function connectToGameRoom(options: {
   let lastReportedPositionKey = "";
   const positionReportTimer = setInterval(() => {
     const { localPlayerPosition, localPlayerHeadingInRadians } = liveMovementState;
+    // A carried Cyrus isn't steering; he goes where the parent goes. Reporting where his phone
+    // draws him would only get "you can't move" corrections back, snapping him about.
+    if (options.myRole === "cyrus" && useGameClientStore.getState().latestGameState?.cyrusStatus.isBeingCarried) {
+      return;
+    }
     const positionKey = `${localPlayerPosition.x.toFixed(3)},${localPlayerPosition.z.toFixed(3)}`;
     if (positionKey === lastReportedPositionKey || socket.readyState !== WebSocket.OPEN) {
       return;
@@ -183,6 +188,7 @@ function handleGameRoomServerMessage(message: GameRoomServerMessage, myRole: Pla
     }
 
     case "gameRoomSnapshot": {
+      const wasCyrusBeingCarried = store.latestGameState?.cyrusStatus.isBeingCarried ?? false;
       store.receiveSnapshot(
         message.gameState,
         message.playersInRoom,
@@ -190,8 +196,9 @@ function handleGameRoomServerMessage(message: GameRoomServerMessage, myRole: Pla
         message.rolesWantingRematch,
         message.roleIntroduction,
       );
-      // While Cyrus is being carried, his phone doesn't steer: he goes wherever the parent goes.
-      if (myRole === "cyrus" && message.gameState.cyrusStatus.isBeingCarried) {
+      // While Cyrus is carried, his phone draws him in the parent's arms (see GameScene). The
+      // moment he's put down, start him exactly where the server set him down.
+      if (myRole === "cyrus" && wasCyrusBeingCarried && !message.gameState.cyrusStatus.isBeingCarried) {
         liveMovementState.localPlayerPosition = message.gameState.playerPositions.cyrus;
       }
       // Snapshots also carry the opponent's position; use it if no fresher playerMoved arrived.
@@ -210,6 +217,10 @@ function handleGameRoomServerMessage(message: GameRoomServerMessage, myRole: Pla
       return;
 
     case "ownPositionCorrected":
+      // A late correction from just before a pick-up mustn't yank a carried Cyrus out of the parent's arms.
+      if (myRole === "cyrus" && store.latestGameState?.cyrusStatus.isBeingCarried) {
+        return;
+      }
       liveMovementState.localPlayerPosition = message.position;
       return;
 

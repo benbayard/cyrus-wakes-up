@@ -215,6 +215,19 @@ export function addRandomTaskTicket(gameState: GameState): GameState {
 export function advanceTaskTickets(gameState: GameState, elapsedMilliseconds: number): GameState {
   let updatedState: GameState = gameState;
 
+  // Cyrus just started crying or filled his diaper: the chores wait while the parent goes to him.
+  const pauseRemaining = updatedState.parentStatus.ticketTimersPausedMillisecondsRemaining;
+  if (pauseRemaining > 0) {
+    updatedState = {
+      ...updatedState,
+      parentStatus: {
+        ...updatedState.parentStatus,
+        ticketTimersPausedMillisecondsRemaining: Math.max(0, pauseRemaining - elapsedMilliseconds),
+      },
+    };
+    return advanceTicketArrivals(updatedState, elapsedMilliseconds);
+  }
+
   // Count down open tickets; expired ones cost sanity.
   const expiredTickets = updatedState.taskTickets.filter((taskTicket) => taskTicket.millisecondsRemaining <= elapsedMilliseconds);
   updatedState = {
@@ -240,7 +253,12 @@ export function advanceTaskTickets(gameState: GameState, elapsedMilliseconds: nu
   ) {
     updatedState = { ...updatedState, parentStatus: { ...updatedState.parentStatus, heldInteraction: null } };
   }
+  return advanceTicketArrivals(updatedState, elapsedMilliseconds);
+}
 
+/** New tickets keep arriving even while the open ones' timers are paused. */
+function advanceTicketArrivals(gameState: GameState, elapsedMilliseconds: number): GameState {
+  const updatedState = gameState;
   // New tickets arrive on a timer (faster in the second hour), up to the rail's limit.
   const millisecondsUntilNextTicket = updatedState.millisecondsUntilNextTicket - elapsedMilliseconds;
   if (millisecondsUntilNextTicket > 0) {

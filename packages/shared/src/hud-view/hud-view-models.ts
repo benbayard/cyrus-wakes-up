@@ -291,7 +291,7 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
             alertKey: "crying",
             icon: "tear",
             title: "Cyrus is crying!",
-            detail: "Go find him and hold to soothe",
+            detail: "Go to him and soothe him",
             tone: "urgent",
             testIdentifier: "crying-alert",
           }
@@ -313,8 +313,9 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
       ? {
           alertKey: "diaper",
           icon: "stink",
-          title: "Stinky diaper",
-          detail: "Carry him to the changing table",
+          title: "Cyrus needs a change!",
+          // The two steps, one at a time: get him first, then the table.
+          detail: cyrusStatus.isBeingCarried ? "Take him to the changing table" : "Go pick him up",
           tone: "warning",
           testIdentifier: "diaper-alert",
         }
@@ -407,6 +408,8 @@ export interface TicketView {
   readonly rewardIcon: HudIconName;
   readonly rewardName: string;
   readonly isRunningOut: boolean;
+  /** Stopped for a moment because Cyrus needs the parent first (crying, a dirty diaper). */
+  readonly isPaused: boolean;
   /** The stakes, shown on every ticket so it's obvious chores are what keeps the parent sane: "+10" and "−10". */
   readonly sanityGainText: string;
   readonly sanityLossText: string;
@@ -430,6 +433,7 @@ export function describeTickets(gameState: GameState): TicketView[] {
       rewardIcon: powerUpPresentation[ticket.rewardPowerUp].icon,
       rewardName: `a ${powerUpDisplayNameFor(ticket.rewardPowerUp)}`,
       isRunningOut: timeFractionRemaining < ticketRunningOutFraction,
+      isPaused: gameState.parentStatus.ticketTimersPausedMillisecondsRemaining > 0,
       sanityGainText: `+${gameTuning.parentSanityGainedForFinishingTicket}`,
       // A real minus sign (not a hyphen), so it reads at a glance on a small screen.
       sanityLossText: `\u2212${gameTuning.parentSanityLostForMissedTicket}`,
@@ -449,8 +453,6 @@ export interface ActionButtonView {
   readonly icon: HudIconName;
   readonly label: string;
   readonly state: ActionButtonViewState;
-  /** Hold-to-fill actions show a small "Hold" tag so players know not to just tap. */
-  readonly isHoldAction: boolean;
 }
 
 const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>> = {
@@ -504,14 +506,30 @@ const emergencyActions: ReadonlySet<AvailableInteraction["action"]> = new Set([
   "rescueCyrusOffFurniture",
 ]);
 
-export function describeActionButton(interaction: AvailableInteraction | null, gameState: GameState): ActionButtonView {
-  if (!interaction) {
-    return { icon: "hands", label: "Nothing in reach", state: "idle", isHoldAction: false };
+/**
+ * The big button. Timed actions (soothing, changing, chore steps, pushing a door) start with
+ * one tap and fill their progress bar by themselves; while one is going the button reads
+ * "Stop", and another tap stops it.
+ */
+export function describeActionButton(
+  interaction: AvailableInteraction | null,
+  gameState: GameState,
+  role: PlayerRole,
+): ActionButtonView {
+  const myTimedActionInProgress =
+    role === "parent" ? gameState.parentStatus.heldInteraction : gameState.cyrusStatus.heldInteraction;
+  if (myTimedActionInProgress) {
+    return {
+      icon: actionIcons[myTimedActionInProgress.action as AvailableInteraction["action"]] ?? "hands",
+      label: "Stop",
+      state: "ready",
+    };
   }
-  const isHoldAction = interaction.holdDurationInMilliseconds !== null && interaction.holdDurationInMilliseconds > 0;
+  if (!interaction) {
+    return { icon: "hands", label: "Nothing in reach", state: "idle" };
+  }
   let icon = actionIcons[interaction.action];
-  // Strip the rules' "Hold: " prefix: the Hold tag says it instead.
-  let label = actionLabels[interaction.action] ?? interaction.buttonLabel.replace(/^Hold: /, "");
+  let label = actionLabels[interaction.action] ?? interaction.buttonLabel;
   if (interaction.action === "doTaskStep") {
     const ticketBeingWorkedOn = gameState.taskTickets.find(
       (ticket) => String(ticket.ticketNumber) === interaction.targetIdentifier,
@@ -532,7 +550,7 @@ export function describeActionButton(interaction: AvailableInteraction | null, g
   if (interaction.action === "takeLooseItemFromCyrus" && !isEmergency) {
     label = "Take it";
   }
-  return { icon, label, state: isEmergency ? "emergency" : "ready", isHoldAction };
+  return { icon, label, state: isEmergency ? "emergency" : "ready" };
 }
 
 export type AbilityButtonViewState = "ready" | "highlight" | "cooldown" | "disabled" | "empty";
@@ -981,6 +999,9 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
     } else if (cyrusStatus.isCrying) {
       // Crying drains sanity every second until he's soothed: point straight at him, wherever he is.
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Soothe him!", tone: "danger" });
+    } else if (cyrusStatus.hasDirtyDiaper && !cyrusStatus.isBeingCarried) {
+      // First step of a change: go and get him (then the changing table lights up, below).
+      targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Pick him up", tone: "danger" });
     }
   }
 

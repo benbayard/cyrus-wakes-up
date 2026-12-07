@@ -8,6 +8,7 @@ import {
   type GameState,
   gameTuning,
   getAvailableInteractions,
+  startHoldingInteraction,
   startRound,
 } from "../game-rules/index.ts";
 import { generateChaosBotEvents, runScriptedRound } from "../test-bots/index.ts";
@@ -84,7 +85,7 @@ describe("alerts", () => {
     expect(describeAlerts(cryingState, "parent")).toEqual([
       expect.objectContaining({
         title: "Cyrus is crying!",
-        detail: "Go find him and hold to soothe",
+        detail: "Go to him and soothe him",
         tone: "urgent",
         testIdentifier: "crying-alert",
       }),
@@ -141,6 +142,7 @@ describe("chore tickets", () => {
         rewardIcon: "pacifier",
         rewardName: "a pacifier",
         isRunningOut: true,
+        isPaused: false,
         sanityGainText: "+10",
         sanityLossText: "\u221210",
       },
@@ -151,11 +153,10 @@ describe("chore tickets", () => {
 describe("the action arc", () => {
   it("fades the big button when nothing is in reach, and turns it coral for an emergency", () => {
     const awakeState = createAwakeState();
-    expect(describeActionButton(null, awakeState)).toEqual({
+    expect(describeActionButton(null, awakeState, "parent")).toEqual({
       icon: "hands",
       label: "Nothing in reach",
       state: "idle",
-      isHoldAction: false,
     });
     const takeItFromCyrus: AvailableInteraction = {
       action: "takeLooseItemFromCyrus",
@@ -173,7 +174,10 @@ describe("the action arc", () => {
         itemInCyrusHands: { looseItemIdentifier: "livingRoomCrayon", stage: "chewing", millisecondsLeftInStage: 3_000 },
       },
     };
-    expect(describeActionButton(takeItFromCyrus, chewingState)).toMatchObject({ label: "Take it!", state: "emergency" });
+    expect(describeActionButton(takeItFromCyrus, chewingState, "parent")).toMatchObject({
+      label: "Take it!",
+      state: "emergency",
+    });
     // A toy he's only carrying off is worth taking, but not an emergency.
     const carryingState: GameState = {
       ...awakeState,
@@ -182,10 +186,10 @@ describe("the action arc", () => {
         itemInCyrusHands: { looseItemIdentifier: "nurseryBlocks", stage: "carrying", millisecondsLeftInStage: 0 },
       },
     };
-    expect(describeActionButton(takeItFromCyrus, carryingState)).toMatchObject({ label: "Take it", state: "ready" });
+    expect(describeActionButton(takeItFromCyrus, carryingState, "parent")).toMatchObject({ label: "Take it", state: "ready" });
   });
 
-  it("labels soothing as a short hold action", () => {
+  it("starts soothing with one tap, then the button reads Stop until it's done", () => {
     const cryingState = activateCyrusAbility(createAwakeState(), "cry").gameState;
     const besideCyrusState: GameState = {
       ...cryingState,
@@ -194,11 +198,19 @@ describe("the action arc", () => {
     const soothe = getAvailableInteractions(besideCyrusState, "parent").find(
       (interaction) => interaction.action === "sootheCyrus",
     );
-    expect(describeActionButton(soothe ?? null, besideCyrusState)).toEqual({
+    expect(describeActionButton(soothe ?? null, besideCyrusState, "parent")).toEqual({
       icon: "heart",
       label: "Soothe",
       state: "ready",
-      isHoldAction: true,
+    });
+    const soothingState = startHoldingInteraction(besideCyrusState, "parent", {
+      action: "sootheCyrus",
+      targetIdentifier: null,
+    }).gameState;
+    expect(describeActionButton(soothe ?? null, soothingState, "parent")).toEqual({
+      icon: "heart",
+      label: "Stop",
+      state: "ready",
     });
   });
 

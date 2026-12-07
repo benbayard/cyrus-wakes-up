@@ -102,6 +102,20 @@ function startCooldown(cyrusStatus: CyrusStatus, ability: Exclude<CyrusAbility, 
   };
 }
 
+/**
+ * Cyrus needs the parent right now (crying, a dirty diaper): their chore timers stop for a
+ * moment so going to him first is the obvious thing to do. Tops the pause up, never stacks it.
+ */
+function pauseTicketTimersForCyrus(parentStatus: GameState["parentStatus"]): GameState["parentStatus"] {
+  return {
+    ...parentStatus,
+    ticketTimersPausedMillisecondsRemaining: Math.max(
+      parentStatus.ticketTimersPausedMillisecondsRemaining,
+      gameTuning.ticketTimersPauseWhenCyrusNeedsTheParentInMilliseconds,
+    ),
+  };
+}
+
 /** Cyrus pressed an ability button. Returns the state unchanged (wasUsed: false) if it isn't usable right now. */
 export function activateCyrusAbility(
   gameState: GameState,
@@ -121,7 +135,9 @@ export function activateCyrusAbility(
           {
             ...gameState,
             cyrusStatus: { ...startCooldown(cyrusStatus, "cry"), isCrying: true },
-            parentStatus: heldInteractionSurvivesTheCry ? parentStatus : { ...parentStatus, heldInteraction: null },
+            parentStatus: pauseTicketTimersForCyrus(
+              heldInteractionSurvivesTheCry ? parentStatus : { ...parentStatus, heldInteraction: null },
+            ),
           },
           "WAAAH! Cyrus is crying!",
         ),
@@ -140,6 +156,7 @@ export function activateCyrusAbility(
               hasDirtyDiaperAlreadyCausedBooBoo: false,
               soiledDiaperCount: cyrusStatus.soiledDiaperCount + 1,
             },
+            parentStatus: pauseTicketTimersForCyrus(parentStatus),
           },
           "Something smells… Cyrus needs a change!",
         ),

@@ -7,7 +7,7 @@ import {
   getLooseItemHomeDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
-import { getBlockingFootprintsInGameState } from "./doors-and-climbing.ts";
+import { freshlyCarriedItemCooldownKey, getBlockingFootprintsInGameState, startDoItAgainCooldown } from "./doors-and-climbing.ts";
 import { addRecentHappening, type GameState, type LooseItemState, type LooseItemWhereabouts } from "./game-state.ts";
 import { changeParentSanity, recordBooBoo } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
@@ -159,13 +159,19 @@ export function startGrabbingLooseItem(gameState: GameState, looseItemIdentifier
 export function startCarryingLooseItem(gameState: GameState, looseItemIdentifier: string): GameState {
   const looseItem = getLooseItemState(gameState, looseItemIdentifier);
   const wasPutAway = looseItem?.whereabouts.kind === "putAway";
-  const stateWithItemInHands: GameState = {
-    ...setLooseItemWhereabouts(gameState, looseItemIdentifier, { kind: "inCyrusHands" }),
-    cyrusStatus: {
-      ...gameState.cyrusStatus,
-      itemInCyrusHands: { looseItemIdentifier, stage: "carrying", millisecondsLeftInStage: 0 },
+  // Making a mess and getting hurt are separate moments: this toy can't hurt him until a
+  // while after he drops it (the cooldown is held at full while he carries it).
+  const stateWithItemInHands: GameState = startDoItAgainCooldown(
+    {
+      ...setLooseItemWhereabouts(gameState, looseItemIdentifier, { kind: "inCyrusHands" }),
+      cyrusStatus: {
+        ...gameState.cyrusStatus,
+        itemInCyrusHands: { looseItemIdentifier, stage: "carrying", millisecondsLeftInStage: 0 },
+      },
     },
-  };
+    freshlyCarriedItemCooldownKey(looseItemIdentifier),
+    gameTuning.cyrusFreshlyCarriedItemIsHarmlessForMilliseconds,
+  );
   if (!wasPutAway) {
     return stateWithItemInHands;
   }

@@ -575,6 +575,23 @@
   background: var(--ui-danger-coral);
 }
 
+/* Paused while the parent goes to Cyrus: the timer greys out and a pill says why it isn't moving. */
+.ui-task-ticket-paused .ui-task-ticket-timer {
+  background: #a9a3bd;
+}
+
+.ui-task-ticket-paused-pill {
+  margin-top: 6px;
+  font: 800 10.5px / 1 var(--ui-font-text);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #3b3157;
+  color: #ffffff;
+}
+
 @keyframes ui-slide-in-from-right {
   from {
     opacity: 0;
@@ -744,15 +761,6 @@
   font: 700 13px / 1.1 var(--ui-font-display);
   text-align: center;
   max-width: 84px;
-}
-
-.ui-action-button-hold-tag {
-  font: 700 9.5px / 1 var(--ui-font-text);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: rgb(21 18 42 / 0.18);
 }
 
 .ui-action-button-emergency {

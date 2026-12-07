@@ -188,28 +188,45 @@ export function slipCooldownKey(messKey: string): string {
   return `slip:${messKey}`;
 }
 
+/**
+ * The cooldown key for hurting himself with a toy he's picked up to make a mess with: no
+ * putting it in his mouth or sliding in it until a while after he's dropped it.
+ */
+export function freshlyCarriedItemCooldownKey(looseItemIdentifier: string): string {
+  return `freshlyCarried:${looseItemIdentifier}`;
+}
+
+/** Whether Cyrus can hurt himself with this item yet (it isn't one he's only just been carrying about). */
+export function canCyrusHurtHimselfWithItemYet(gameState: GameState, looseItemIdentifier: string): boolean {
+  return getDoItAgainCooldownRemaining(gameState, freshlyCarriedItemCooldownKey(looseItemIdentifier)) <= 0;
+}
+
 export function getDoItAgainCooldownRemaining(gameState: GameState, cooldownKey: string): number {
   return gameState.cyrusStatus.doItAgainCooldownMillisecondsByTarget[cooldownKey] ?? 0;
 }
 
 /** Starts (or restarts) the cooldown for something he's doing right now. */
-export function startDoItAgainCooldown(gameState: GameState, cooldownKey: string): GameState {
+export function startDoItAgainCooldown(
+  gameState: GameState,
+  cooldownKey: string,
+  cooldownInMilliseconds: number = gameTuning.cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds,
+): GameState {
   return {
     ...gameState,
     cyrusStatus: {
       ...gameState.cyrusStatus,
       doItAgainCooldownMillisecondsByTarget: {
         ...gameState.cyrusStatus.doItAgainCooldownMillisecondsByTarget,
-        [cooldownKey]: gameTuning.cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds,
+        [cooldownKey]: cooldownInMilliseconds,
       },
     },
   };
 }
 
 /**
- * Counts down every do-it-again cooldown. Whatever he's on or in right now (the furniture
- * he's standing on, the mess he's sliding in) is held at the full cooldown, so the
- * countdown really starts when he's off it, however that happens.
+ * Counts down every do-it-again cooldown. Whatever he's on, in or carrying right now (the
+ * furniture he's standing on, the mess he's sliding in, the toy in his hands) is held at the
+ * full cooldown, so the countdown really starts when he's off it or has let go of it.
  */
 export function advanceDoItAgainCooldowns(gameState: GameState, elapsedMilliseconds: number): GameState {
   const { cyrusStatus } = gameState;
@@ -226,6 +243,11 @@ export function advanceDoItAgainCooldowns(gameState: GameState, elapsedMilliseco
   }
   if (cyrusStatus.slippingOnMess !== null) {
     updatedCooldowns[slipCooldownKey(cyrusStatus.slippingOnMess.messKey)] = fullCooldown;
+  }
+  // A toy he's carrying about stays harmless until a while after he drops it.
+  if (cyrusStatus.itemInCyrusHands?.stage === "carrying") {
+    updatedCooldowns[freshlyCarriedItemCooldownKey(cyrusStatus.itemInCyrusHands.looseItemIdentifier)] =
+      gameTuning.cyrusFreshlyCarriedItemIsHarmlessForMilliseconds;
   }
   const hadNoCooldownsBefore = Object.keys(cyrusStatus.doItAgainCooldownMillisecondsByTarget).length === 0;
   if (hadNoCooldownsBefore && Object.keys(updatedCooldowns).length === 0) {

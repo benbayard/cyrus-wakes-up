@@ -62,6 +62,19 @@ export const gameTuning = {
    * Other furniture and other messes are still fair game.
    */
   cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds: 20_000,
+  /**
+   * A toy Cyrus picks up to make a mess with (out of the toy box, or off the floor) can't
+   * hurt him straight away: he can't put it in his mouth or slide in it until this long
+   * after he's dropped it. Making a mess and getting hurt are separate moments.
+   */
+  cyrusFreshlyCarriedItemIsHarmlessForMilliseconds: 10_000,
+
+  /**
+   * When Cyrus starts crying or fills his diaper, the parent has to drop everything and go
+   * to him, so the timers on their open chores stop for this long (topped up, not stacked,
+   * if both happen together).
+   */
+  ticketTimersPauseWhenCyrusNeedsTheParentInMilliseconds: 10_000,
 
   /**
    * Doors: the parent opens or shuts one with a single press. Cyrus can't reach the
