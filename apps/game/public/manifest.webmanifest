@@ -1,0 +1,10 @@
+{
+  "name": "Cyrus Wakes Up",
+  "short_name": "Cyrus",
+  "description": "A two-phone party game: one phone is the parent, one is baby Cyrus.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#241b3d",
+  "theme_color": "#241b3d"
+}

@@ -226,6 +226,33 @@ describe("a toy he's just picked up to make a mess with", () => {
   });
 });
 
+describe("a breather between bits of trouble", () => {
+  it("after climbing down from the couch, Cyrus can't climb anything or slide in anything for a while", () => {
+    let gameState: GameState = {
+      ...createAwakeStateWithPlayersAt({ parent: farAwayInTheKitchen, cyrus: besideTheCouch }),
+      looseItems: [
+        { looseItemIdentifier: "livingRoomRugToys", whereabouts: { kind: "onFloor", position: { x: 4.4, z: 5.0 - 0.6 } } },
+      ],
+    };
+    gameState = doInteraction(gameState, "cyrus", "climbOnto", "livingRoomCouch");
+    gameState = applyReportedPosition(gameState, {
+      role: "cyrus",
+      reportedPosition: besideTheCouch,
+      millisecondsSincePreviousReport: 1_000,
+    }).gameState;
+    gameState = advanceGameClock(gameState, 1_000);
+    const atTheOttoman = (state: GameState): GameState => ({
+      ...state,
+      playerPositions: { ...state.playerPositions, cyrus: besideTheOttoman },
+    });
+    expect(availableActions(atTheOttoman(gameState), "cyrus")).not.toContain("climbOnto:livingRoomOttoman");
+    expect(availableActions(atTheOttoman(gameState), "cyrus")).not.toContain("slideInMess:looseItem:livingRoomRugToys");
+    gameState = advanceGameClock(gameState, gameTuning.cyrusTroubleBreatherInMilliseconds);
+    expect(availableActions(atTheOttoman(gameState), "cyrus")).toContain("climbOnto:livingRoomOttoman");
+    expect(availableActions(atTheOttoman(gameState), "cyrus")).toContain("slideInMess:looseItem:livingRoomRugToys");
+  });
+});
+
 describe("doing the same risky thing again", () => {
   it("after sliding about in the dishes, Cyrus can't slide in them again for a while", () => {
     const besideTheDishes = { x: 9, z: 2.5 };
@@ -244,8 +271,11 @@ describe("doing the same risky thing again", () => {
     gameState = { ...gameState, playerPositions: { ...gameState.playerPositions, cyrus: besideTheDishes } };
     gameState = advanceGameClock(gameState, 1_000);
     expect(availableActions(gameState, "cyrus")).not.toContain("slideInMess:looseItem:kitchenCounterDishes");
-    // A different mess right next to it is fine.
+    // Once the breather after any trouble is over, a different mess right next to it is fine…
+    gameState = advanceGameClock(gameState, gameTuning.cyrusTroubleBreatherInMilliseconds);
     expect(availableActions(gameState, "cyrus")).toContain("slideInMess:looseItem:livingRoomRugToys");
+    // …but not the same dishes until their own, longer wait is over.
+    expect(availableActions(gameState, "cyrus")).not.toContain("slideInMess:looseItem:kitchenCounterDishes");
     gameState = advanceGameClock(gameState, gameTuning.cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds);
     expect(availableActions(gameState, "cyrus")).toContain("slideInMess:looseItem:kitchenCounterDishes");
   });

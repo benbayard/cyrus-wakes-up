@@ -40,6 +40,8 @@ export const hudIconNames = [
   "check",
   "door",
   "broom",
+  "fullscreen",
+  "phone-sideways",
 ] as const;
 
 export type HudIconName = (typeof hudIconNames)[number];

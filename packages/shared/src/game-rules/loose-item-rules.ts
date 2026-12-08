@@ -7,7 +7,12 @@ import {
   getLooseItemHomeDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
-import { freshlyCarriedItemCooldownKey, getBlockingFootprintsInGameState, startDoItAgainCooldown } from "./doors-and-climbing.ts";
+import {
+  freshlyCarriedItemCooldownKey,
+  getBlockingFootprintsInGameState,
+  startDoItAgainCooldown,
+  startTroubleBreather,
+} from "./doors-and-climbing.ts";
 import { addRecentHappening, type GameState, type LooseItemState, type LooseItemWhereabouts } from "./game-state.ts";
 import { changeParentSanity, recordBooBoo } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
@@ -137,10 +142,12 @@ export function takeLooseItemFromCyrus(gameState: GameState): GameState {
 // ── Cyrus ─────────────────────────────────────────────────────────────────────
 
 export function startGrabbingLooseItem(gameState: GameState, looseItemIdentifier: string): GameState {
+  // Trouble's begun: the breather before the next bit of trouble starts now (see doors-and-climbing.ts).
+  const stateWithBreather = startTroubleBreather(gameState);
   const stateWithItemInHands: GameState = {
-    ...setLooseItemWhereabouts(gameState, looseItemIdentifier, { kind: "inCyrusHands" }),
+    ...setLooseItemWhereabouts(stateWithBreather, looseItemIdentifier, { kind: "inCyrusHands" }),
     cyrusStatus: {
-      ...gameState.cyrusStatus,
+      ...stateWithBreather.cyrusStatus,
       itemInCyrusHands: {
         looseItemIdentifier,
         stage: "grabbing",

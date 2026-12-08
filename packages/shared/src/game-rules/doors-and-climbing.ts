@@ -196,6 +196,37 @@ export function freshlyCarriedItemCooldownKey(looseItemIdentifier: string): stri
   return `freshlyCarried:${looseItemIdentifier}`;
 }
 
+/** The cooldown key for the breather after any trouble (see cyrusTroubleBreatherInMilliseconds). */
+const troubleBreatherCooldownKey = "troubleBreather";
+
+/** Whether Cyrus is in some trouble right now: up on furniture, sliding in a mess, or grabbing or chewing something. */
+function isCyrusInTroubleRightNow(gameState: GameState): boolean {
+  const { cyrusStatus } = gameState;
+  const itemStage = cyrusStatus.itemInCyrusHands?.stage;
+  return (
+    cyrusStatus.climbingObjectIdentifier !== null ||
+    cyrusStatus.slippingOnMess !== null ||
+    itemStage === "grabbing" ||
+    itemStage === "chewing"
+  );
+}
+
+/**
+ * Whether Cyrus can start new trouble (climb, slide in a mess, put something in his mouth):
+ * not while he's already in some, nor for a breather after it ends.
+ */
+export function canCyrusGetIntoTroubleNow(gameState: GameState): boolean {
+  return !isCyrusInTroubleRightNow(gameState) && getDoItAgainCooldownRemaining(gameState, troubleBreatherCooldownKey) <= 0;
+}
+
+/**
+ * Starts the breather the moment trouble begins (it's then held at full for as long as the
+ * trouble lasts, and counts down once it's over; see advanceDoItAgainCooldowns).
+ */
+export function startTroubleBreather(gameState: GameState): GameState {
+  return startDoItAgainCooldown(gameState, troubleBreatherCooldownKey, gameTuning.cyrusTroubleBreatherInMilliseconds);
+}
+
 /** Whether Cyrus can hurt himself with this item yet (it isn't one he's only just been carrying about). */
 export function canCyrusHurtHimselfWithItemYet(gameState: GameState, looseItemIdentifier: string): boolean {
   return getDoItAgainCooldownRemaining(gameState, freshlyCarriedItemCooldownKey(looseItemIdentifier)) <= 0;
@@ -243,6 +274,10 @@ export function advanceDoItAgainCooldowns(gameState: GameState, elapsedMilliseco
   }
   if (cyrusStatus.slippingOnMess !== null) {
     updatedCooldowns[slipCooldownKey(cyrusStatus.slippingOnMess.messKey)] = fullCooldown;
+  }
+  // Any trouble at all: the breather before the next one starts once this one's over.
+  if (isCyrusInTroubleRightNow(gameState)) {
+    updatedCooldowns[troubleBreatherCooldownKey] = gameTuning.cyrusTroubleBreatherInMilliseconds;
   }
   // A toy he's carrying about stays harmless until a while after he drops it.
   if (cyrusStatus.itemInCyrusHands?.stage === "carrying") {

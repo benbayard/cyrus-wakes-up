@@ -7,9 +7,20 @@ import { VirtualJoystick } from "./input/VirtualJoystick.tsx";
 import { connectToGameRoom } from "./network/game-room-connection.ts";
 import { GameScene } from "./scene/GameScene.tsx";
 import { HomeScreen, HostingPrivateGameScreen, WaitingForMatchScreen } from "./screens/LobbyScreens.tsx";
+import { TurnSidewaysOverlay } from "./screens/screen-fit.tsx";
 import { useGameClientStore } from "./state/game-client-store.ts";
 
 export function App() {
+  return (
+    <>
+      <CurrentScreen />
+      {/* Over everything, on every screen, while a phone is held upright. */}
+      <TurnSidewaysOverlay />
+    </>
+  );
+}
+
+function CurrentScreen() {
   const screen = useGameClientStore((state) => state.screen);
 
   switch (screen.screenName) {

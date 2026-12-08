@@ -18,6 +18,7 @@ import {
   TextField,
 } from "../ui/index.ts";
 import "./lobby-screens.css";
+import { FullscreenOffer } from "./screen-fit.tsx";
 
 const roleChoices = [
   { value: "parent", label: "Parent", tone: "parent" },
@@ -85,6 +86,7 @@ export function HomeScreen() {
           <p className="lobby-home-pitch">
             One phone is the parent, one is baby Cyrus. Two hours until nap time. Only one of you wants that nap.
           </p>
+          <FullscreenOffer variant="lobby" />
         </div>
         <MenuCard width={360}>
           <div className="lobby-stack">

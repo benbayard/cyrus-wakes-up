@@ -207,6 +207,17 @@ const iconShapes: Record<IconName, ReactNode> = {
       <path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17M3 21h18M15 12h.01" />
     </>
   ),
+  fullscreen: (
+    <>
+      <path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" />
+    </>
+  ),
+  "phone-sideways": (
+    <>
+      <rect x="2.5" y="6.5" width="19" height="11" rx="2.5" />
+      <path d="M18 10v4" />
+    </>
+  ),
   broom: (
     <>
       <path d="M19 3l-7.5 7.5M8 10.5l5.5 5.5M8 10.5 3.5 15c-.8.8-.5 3 1 4.5s3.7 1.8 4.5 1l4.5-4.5" />

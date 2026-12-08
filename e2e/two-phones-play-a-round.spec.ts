@@ -18,7 +18,16 @@ async function closeThisTestsPhones() {
   await Promise.all(phoneContextsOpenInThisTest.splice(0).map((phoneContext) => phoneContext.close()));
 }
 
-async function openPhone(browser: Browser, deviceName: "iPhone 15" | "Pixel 7", nickname: string, roleLabel: string) {
+/**
+ * Opens one phone, held sideways the way the game is played (held upright, the game shows
+ * only a "turn your phone sideways" card).
+ */
+async function openPhone(
+  browser: Browser,
+  deviceName: "iPhone 15 landscape" | "Pixel 7 landscape",
+  nickname: string,
+  roleLabel: string,
+) {
   const { defaultBrowserType: _ignoredBrowserType, ...deviceSettings } = devices[deviceName];
   // Same screen size and touch as the real phone, but drawn at 1 pixel per CSS pixel: the
   // GPU-less test machine renders 3D in software, and a 3x-density screen is nine times the
@@ -74,8 +83,8 @@ test("two phones get matched, see each other move, and the parent tidies up", as
   // and putting it away takes a while on the software renderer the tests use, so this test
   // gets more than the default minute.
   test.setTimeout(180_000);
-  const parentPhone = await openPhone(browser, "iPhone 15", "Parent bot", "Parent");
-  const cyrusPhone = await openPhone(browser, "Pixel 7", "Cyrus bot", "Cyrus");
+  const parentPhone = await openPhone(browser, "iPhone 15 landscape", "Parent bot", "Parent");
+  const cyrusPhone = await openPhone(browser, "Pixel 7 landscape", "Cyrus bot", "Cyrus");
 
   await parentPhone.getByTestId("play-button").click();
   await expect(parentPhone.getByTestId("waiting-for-match")).toBeVisible();
@@ -157,8 +166,8 @@ test("two phones get matched, see each other move, and the parent tidies up", as
 test("Cyrus cries with Space, the parent soothes him with E, then finishes a task step at a station", async ({ browser }) => {
   // Waits out the 30-second tidy-up rush and then walks between stations, so it needs more time.
   test.setTimeout(240_000);
-  const parentPhone = await openPhone(browser, "iPhone 15", "Soothing parent", "Parent");
-  const cyrusPhone = await openPhone(browser, "Pixel 7", "Crying Cyrus", "Cyrus");
+  const parentPhone = await openPhone(browser, "iPhone 15 landscape", "Soothing parent", "Parent");
+  const cyrusPhone = await openPhone(browser, "Pixel 7 landscape", "Crying Cyrus", "Cyrus");
   await parentPhone.getByTestId("play-button").click();
   await expect(parentPhone.getByTestId("waiting-for-match")).toBeVisible();
   await cyrusPhone.getByTestId("play-button").click();

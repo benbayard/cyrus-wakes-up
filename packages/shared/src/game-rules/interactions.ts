@@ -10,6 +10,7 @@ import {
   looseItemHomeDefinitions,
 } from "../apartment/index.ts";
 import {
+  canCyrusGetIntoTroubleNow,
   canCyrusHurtHimselfWithItemYet,
   canReachWithoutGoingThroughWalls,
   climbCooldownKey,
@@ -19,6 +20,7 @@ import {
   setDoorOpen,
   slipCooldownKey,
   startDoItAgainCooldown,
+  startTroubleBreather,
 } from "./doors-and-climbing.ts";
 import {
   addRecentHappening,
@@ -194,6 +196,7 @@ function findObjectInteractionsInReach(
           role === "cyrus" &&
           distanceInMetres <= reach &&
           gameState.cyrusStatus.climbingObjectIdentifier === null &&
+          canCyrusGetIntoTroubleNow(gameState) &&
           // Just got off this one? He has to find something else to climb for a while.
           getDoItAgainCooldownRemaining(gameState, climbCooldownKey(objectDefinition.objectIdentifier)) <= 0
         ) {
@@ -321,7 +324,8 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
     // Not a toy he's only just been carrying about, though: that has to sit a while first.
     if (
       getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth &&
-      canCyrusHurtHimselfWithItemYet(gameState, looseItem.looseItemIdentifier)
+      canCyrusHurtHimselfWithItemYet(gameState, looseItem.looseItemIdentifier) &&
+      canCyrusGetIntoTroubleNow(gameState)
     ) {
       availableInteractions.push({
         action: "grabLooseItem",
@@ -341,6 +345,7 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
     if (
       distanceInMetres <= reach &&
       !isFreshlyCarriedMess &&
+      canCyrusGetIntoTroubleNow(gameState) &&
       getDoItAgainCooldownRemaining(gameState, slipCooldownKey(mess.messKey)) <= 0
     ) {
       availableInteractions.push({
@@ -777,7 +782,9 @@ export function applyInteraction(
     case "slideInMess":
       // Held at full while he's in it; it counts down once he's out (see advanceDoItAgainCooldowns).
       return {
-        gameState: startDoItAgainCooldown(startSlidingInMess(gameState, targetIdentifier), slipCooldownKey(targetIdentifier)),
+        gameState: startTroubleBreather(
+          startDoItAgainCooldown(startSlidingInMess(gameState, targetIdentifier), slipCooldownKey(targetIdentifier)),
+        ),
         wasApplied: true,
       };
 
@@ -796,7 +803,7 @@ export function applyInteraction(
       return {
         gameState: addRecentHappening(
           {
-            ...gameState,
+            ...startTroubleBreather(gameState),
             playerPositions: { ...gameState.playerPositions, cyrus: objectDefinition.footprint.centre },
             cyrusStatus: {
               ...gameState.cyrusStatus,
@@ -804,7 +811,7 @@ export function applyInteraction(
               wobbleMeterFraction: 0,
               // Held at full while he's up there; it counts down once he's off (see advanceDoItAgainCooldowns).
               doItAgainCooldownMillisecondsByTarget: {
-                ...gameState.cyrusStatus.doItAgainCooldownMillisecondsByTarget,
+                ...startTroubleBreather(gameState).cyrusStatus.doItAgainCooldownMillisecondsByTarget,
                 [climbCooldownKey(targetIdentifier)]: gameTuning.cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds,
               },
             },

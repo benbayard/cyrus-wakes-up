@@ -34,6 +34,7 @@ import {
   Toast,
 } from "../ui/index.ts";
 import "./in-game-hud.css";
+import { canThisBrowserGoFullscreen, enterFullscreen, FullscreenOffer, useIsFullscreen } from "../screens/screen-fit.tsx";
 import { ProgressOverCharacters } from "./ProgressOverCharacters.tsx";
 import { RoleIntroduction } from "./RoleIntroduction.tsx";
 import { RoleGoals } from "./role-goals.tsx";
@@ -55,6 +56,9 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
   const isPausedForReconnect = useGameClientStore((state) => state.isPausedForReconnect);
   const visibleErrorMessage = useGameClientStore((state) => state.visibleErrorMessage);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // A one-tap way out of the browser's bars, until you're fullscreen (the menu has the iPhone tip).
+  const isFullscreen = useIsFullscreen();
+  const canGoFullscreenNow = canThisBrowserGoFullscreen() && !isFullscreen;
 
   if (!latestGameState) {
     return (
@@ -107,6 +111,16 @@ export function InGameHud({ myRole, opponentNickname }: { readonly myRole: Playe
           booBoosThatEndTheRound={gameTuning.booBooCountThatEndsTheRound}
           perspective={myRole}
         />
+        {canGoFullscreenNow && (
+          <RoundIconButton
+            icon="fullscreen"
+            accessibleLabel="Fullscreen"
+            testIdentifier="hud-fullscreen-button"
+            onClick={() => {
+              void enterFullscreen();
+            }}
+          />
+        )}
         <RoundIconButton icon="menu" accessibleLabel="Menu" testIdentifier="menu-button" onClick={() => setIsMenuOpen(true)} />
       </HudRegion>
 
@@ -333,6 +347,7 @@ function InGameMenu({
               onClick={() => setIsSoundMuted(!isSoundMuted)}
             />
             <QuietButton label="How to play" icon="sparkle" isFullWidth onClick={() => setIsShowingHowToPlay(true)} />
+            <FullscreenOffer variant="menu" />
             <QuietButton
               label="Leave game"
               icon="door"

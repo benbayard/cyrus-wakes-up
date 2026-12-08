@@ -80,3 +80,83 @@ body,
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+
+/* ── Screen fit: the turn-sideways card and the fullscreen offer (see screens/screen-fit.tsx) ── */
+
+.turn-sideways-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px;
+  text-align: center;
+  background: #241b3d;
+  color: #ffffff;
+}
+
+.turn-sideways-phone {
+  display: flex;
+  transform: rotate(90deg);
+  animation: turn-sideways-nudge 2.4s var(--ui-ease-out, ease-out) infinite;
+}
+
+/* Starts upright, then turns onto its side: the move we're asking for. */
+@keyframes turn-sideways-nudge {
+  0%,
+  20% {
+    transform: rotate(90deg);
+  }
+  55%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.turn-sideways-title {
+  font: 800 24px / 1.15 var(--ui-font-display, system-ui);
+}
+
+.turn-sideways-detail {
+  max-width: 260px;
+  font: 500 15px / 1.4 var(--ui-font-text, system-ui);
+  opacity: 0.8;
+}
+
+.fullscreen-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  font: 700 14px / 1 var(--ui-font-text, system-ui);
+  color: #ffffff;
+  background: rgb(255 255 255 / 0.16);
+  cursor: pointer;
+}
+
+.fullscreen-button-lobby {
+  align-self: flex-start;
+}
+
+.fullscreen-button-menu {
+  width: 100%;
+  color: inherit;
+  background: rgb(36 27 61 / 0.08);
+}
+
+.fullscreen-tip {
+  max-width: 340px;
+  font: 500 13px / 1.4 var(--ui-font-text, system-ui);
+  text-align: center;
+  opacity: 0.85;
+}
+
+.fullscreen-tip-lobby {
+  color: #ffffff;
+}

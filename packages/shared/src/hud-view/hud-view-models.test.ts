@@ -383,14 +383,24 @@ describe("progress over a character's head", () => {
     expect(
       describeProgressOverCharacter(
         withCyrus({
-          itemInCyrusHands: { looseItemIdentifier: "hallwaySock", stage: "grabbing", millisecondsLeftInStage: 1_500 },
+          itemInCyrusHands: {
+            looseItemIdentifier: "hallwaySock",
+            stage: "grabbing",
+            millisecondsLeftInStage: gameTuning.cyrusGrabDurationInMilliseconds * 0.75,
+          },
         }),
         "cyrus",
       ),
     ).toMatchObject({ label: "Grabbing…", fractionAtSnapshot: 0.25, isDanger: true });
     expect(
       describeProgressOverCharacter(
-        withCyrus({ itemInCyrusHands: { looseItemIdentifier: "hallwaySock", stage: "chewing", millisecondsLeftInStage: 1_000 } }),
+        withCyrus({
+          itemInCyrusHands: {
+            looseItemIdentifier: "hallwaySock",
+            stage: "chewing",
+            millisecondsLeftInStage: gameTuning.uhOhTimerDurationInMilliseconds * 0.2,
+          },
+        }),
         "cyrus",
       ),
     ).toMatchObject({ label: "Chewing!", fractionAtSnapshot: 0.8, isDanger: true });

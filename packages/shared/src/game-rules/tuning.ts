@@ -40,28 +40,39 @@ export const gameTuning = {
   /** How close (metres, from the player to the object's edge) you must be to interact with something. */
   interactionReachInMetres: 1.0,
 
+  // ── Balance: how quickly Cyrus gets hurt ──────────────────────────────────
+  // A Cyrus playing hard to win used to make the round nearly unwinnable for the parent, so
+  // every danger now takes twice as long to turn into a boo-boo (time for the parent to get
+  // there), and there's a breather between dangers (see cyrusTroubleBreatherInMilliseconds).
+
   /**
    * Cyrus going for something he shouldn't eat: he spends this long grabbing it, then the
    * Uh-oh countdown runs while he chews. The parent can take it off him any time before
    * the countdown ends; after that it's swallowed (a boo-boo).
    */
-  cyrusGrabDurationInMilliseconds: 2_000,
-  uhOhTimerDurationInMilliseconds: 5_000,
+  cyrusGrabDurationInMilliseconds: 3_000,
+  uhOhTimerDurationInMilliseconds: 8_000,
   /**
    * Slipping about in mess on the floor (Cyrus starts it with his button) fills the slip
    * meter in this long; a full meter is a boo-boo. Broken things (shards!) are quicker.
    */
-  slipMeterFillDurationInMilliseconds: 4_500,
-  brokenMessSlipMeterFillDurationInMilliseconds: 3_000,
+  slipMeterFillDurationInMilliseconds: 9_000,
+  brokenMessSlipMeterFillDurationInMilliseconds: 6_000,
   /** Standing on furniture fills the wobble meter in this long; a full meter means he falls (boo-boo). */
-  wobbleMeterFillDurationInMilliseconds: 4_000,
+  wobbleMeterFillDurationInMilliseconds: 8_000,
+  /**
+   * After any trouble ends (climbing, sliding in a mess, chewing something), Cyrus can't get
+   * into new trouble for this long: no climbing, sliding or putting things in his mouth. He
+   * can still crawl about, make a mess, cry, open cabinets and use his other abilities.
+   */
+  cyrusTroubleBreatherInMilliseconds: 15_000,
   /**
    * After climbing a piece of furniture or sliding about in a mess, Cyrus has to wait this
    * long before doing that same thing again (counted from when he's off it, however that
    * happened), so he can't hop up and down the couch or keep diving into the same dishes.
    * Other furniture and other messes are still fair game.
    */
-  cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds: 20_000,
+  cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds: 30_000,
   /**
    * A toy Cyrus picks up to make a mess with (out of the toy box, or off the floor) can't
    * hurt him straight away: he can't put it in his mouth or slide in it until this long
