@@ -21,6 +21,7 @@ import { liveMovementState, useGameClientStore } from "../state/game-client-stor
 import { ActivityAnimations } from "./ActivityAnimations.tsx";
 import { ApartmentGreybox } from "./ApartmentGreybox.tsx";
 import { FurnitureGreybox, getCyrusStandingHeight } from "./FurnitureGreybox.tsx";
+import { GoblinInScene } from "./GoblinInScene.tsx";
 import { UpdateHighlights } from "./HighlightOutline.tsx";
 import { LooseItemsOnTheFloor } from "./LooseItems.tsx";
 import { PlayerAvatar } from "./PlayerAvatar.tsx";
@@ -86,6 +87,7 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
       <LooseItemsOnTheFloor />
       <FurnitureGreybox />
       <ActivityAnimations />
+      <GoblinInScene />
       <LocallyControlledPlayer myRole={myRole} />
       <InterpolatedRemotePlayer opponentRole={opponentRole} />
       <WayfindingInScene myRole={myRole} />

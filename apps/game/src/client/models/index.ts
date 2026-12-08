@@ -19,6 +19,7 @@ export { CyrusModel, type CyrusMood } from "./CyrusModel.tsx";
 export { DishSpongeModel } from "./DishSpongeModel.tsx";
 export { DogKibbleModel } from "./DogKibbleModel.tsx";
 export { FrontDoorModel } from "./FrontDoorModel.tsx";
+export { GoblinModel } from "./GoblinModel.tsx";
 export * from "./interactive-object-models.tsx";
 export { KitchenCounterModel } from "./KitchenCounterModel.tsx";
 export * from "./KitchenStationModels.tsx";

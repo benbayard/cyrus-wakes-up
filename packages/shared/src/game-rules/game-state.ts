@@ -7,6 +7,7 @@ import {
   roleStartingPositions,
 } from "../apartment/index.ts";
 import { createSeededRandomNumberGenerator, pickDistinctItemsWithSeededRandom } from "../random/index.ts";
+import { createInitialGoblinState, type GoblinState } from "./goblin.ts";
 import { gameTuning } from "./tuning.ts";
 
 export type PlayerRole = "parent" | "cyrus";
@@ -46,15 +47,14 @@ export interface LooseItemState {
 }
 
 /**
- * Something in Cyrus's hands. Either he's making a mess ("carrying": a toy taken out of
- * the toy box, off to be dropped somewhere annoying, no timer), or he's going for something
- * he shouldn't eat: first he grabs it (a short window), then he chews it while the Uh-oh
- * countdown runs. The parent can take it off him at any stage.
+ * Something in Cyrus's hands: he's going for something he shouldn't eat. First he grabs it
+ * (a short window), then he chews it while the Uh-oh countdown runs. The parent can take it
+ * off him at any stage.
  */
 export interface ItemInCyrusHands {
   readonly looseItemIdentifier: string;
-  readonly stage: "carrying" | "grabbing" | "chewing";
-  /** Time left in the grabbing or chewing stage (unused while carrying). */
+  readonly stage: "grabbing" | "chewing";
+  /** Time left in the grabbing or chewing stage. */
   readonly millisecondsLeftInStage: number;
 }
 
@@ -68,9 +68,9 @@ export interface SlippingOnMess {
   readonly slipMeterFraction: number;
 }
 
-/** True while Cyrus is grabbing or chewing something: the dangerous stages, with a boo-boo at the end. */
+/** True while Cyrus is grabbing or chewing something (the only things he ever holds), with a boo-boo at the end. */
 export function isCyrusTryingToEatSomething(itemInCyrusHands: ItemInCyrusHands | null): boolean {
-  return itemInCyrusHands !== null && itemInCyrusHands.stage !== "carrying";
+  return itemInCyrusHands !== null;
 }
 
 /** What's going on with each interactive object right now. Furniture with no changing state has no entry. */
@@ -231,6 +231,8 @@ export interface GameState {
   readonly millisecondsUntilNextTicket: number;
   /** Seeded random generator state for tickets and rewards, kept in the state so rounds replay exactly. */
   readonly randomNumberGeneratorState: number;
+  /** The goblin that keeps the apartment messy (see goblin.ts). */
+  readonly goblin: GoblinState;
 }
 
 function createStartingObjectState(objectDefinition: InteractiveObjectDefinition): InteractiveObjectState | null {
@@ -328,6 +330,7 @@ export function createInitialGameState(options: { readonly randomSeed: number })
     millisecondsUntilNextTicket: gameTuning.firstTaskTicketDelayInMilliseconds,
     // Offset from the loose-item seed so tickets don't repeat the clutter's random sequence.
     randomNumberGeneratorState: (options.randomSeed ^ 0x9e3779b9) >>> 0,
+    goblin: createInitialGoblinState(),
   };
 }
 

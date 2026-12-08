@@ -240,13 +240,6 @@ function detectCyrusQuickAction(previousGameState: GameState, nextGameState: Gam
         whereItWas?.kind === "onFloor" ? whereItWas.position : homeIdentifier ? getObjectCentre(homeIdentifier) : null,
     };
   }
-  // Let go of something he was carrying (not taken off him: then the parent's snatch tells the story).
-  if (previousHands?.stage === "carrying" && nextHands === null) {
-    const whereItIsNow = findLooseItem(nextGameState, previousHands.looseItemIdentifier)?.whereabouts;
-    if (whereItIsNow?.kind === "onFloor") {
-      return { role: "cyrus", action: "fling", facePosition: null };
-    }
-  }
 
   if (
     previousGameState.cyrusStatus.climbingObjectIdentifier === null &&

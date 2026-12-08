@@ -14,6 +14,7 @@ import {
   type PlayerRole,
   type RoundEndReason,
 } from "./game-state.ts";
+import { advanceGoblin } from "./goblin.ts";
 import { advanceHeldInteraction } from "./interactions.ts";
 import { advanceLooseItemTimers } from "./loose-item-rules.ts";
 import { advanceSlipMeter } from "./mess-hazards.ts";
@@ -136,6 +137,9 @@ function advanceAwakeTimers(gameState: GameState, elapsedMilliseconds: number): 
   if (updatedState.phase === "finished") {
     return updatedState;
   }
+
+  // The goblin: comes out when the floor's too tidy, scatters clutter, goes away again.
+  updatedState = advanceGoblin(updatedState, elapsedMilliseconds);
 
   // Squeaky toy, high chair or playpen: he's let out when its timer runs out.
   updatedState = advanceContainment(updatedState, elapsedMilliseconds);

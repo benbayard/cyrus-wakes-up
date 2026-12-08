@@ -73,12 +73,22 @@ export const gameTuning = {
    * Other furniture and other messes are still fair game.
    */
   cyrusDoTheSameRiskyThingAgainCooldownInMilliseconds: 30_000,
-  /**
-   * A toy Cyrus picks up to make a mess with (out of the toy box, or off the floor) can't
-   * hurt him straight away: he can't put it in his mouth or slide in it until this long
-   * after he's dropped it. Making a mess and getting hurt are separate moments.
-   */
-  cyrusFreshlyCarriedItemIsHarmlessForMilliseconds: 10_000,
+
+  // ── The goblin (see goblin.ts): what keeps the apartment messy ──────────────
+  /** It comes out when fewer than this many messes are lying about… */
+  goblinComesWhenFewerMessesThan: 3,
+  /** …drops up to this many things per visit… */
+  goblinMessesPerVisit: 3,
+  /** …and then stays away this long before it can come again. */
+  goblinCooldownAfterVisitInMilliseconds: 30_000,
+  /** Not in the first moments after Cyrus wakes, even if the parent tidied everything during the rush. */
+  goblinFirstVisitNoSoonerThanMilliseconds: 15_000,
+  goblinScurryingSpeedInMetresPerSecond: 1.6,
+  goblinRunningAwaySpeedInMetresPerSecond: 3.2,
+  goblinPauseToDropSomethingInMilliseconds: 700,
+  /** How close the parent has to get to shoo it (a bit more than arm's reach: it's a stamp and a "shoo!"). */
+  goblinShooReachInMetres: 1.4,
+  parentSanityGainedForShooingTheGoblin: 3,
 
   /**
    * When Cyrus starts crying or fills his diaper, the parent has to drop everything and go

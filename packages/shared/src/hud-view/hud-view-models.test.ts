@@ -178,15 +178,6 @@ describe("the action arc", () => {
       label: "Take it!",
       state: "emergency",
     });
-    // A toy he's only carrying off is worth taking, but not an emergency.
-    const carryingState: GameState = {
-      ...awakeState,
-      cyrusStatus: {
-        ...awakeState.cyrusStatus,
-        itemInCyrusHands: { looseItemIdentifier: "nurseryBlocks", stage: "carrying", millisecondsLeftInStage: 0 },
-      },
-    };
-    expect(describeActionButton(takeItFromCyrus, carryingState, "parent")).toMatchObject({ label: "Take it", state: "ready" });
   });
 
   it("starts soothing with one tap, then the button reads Stop until it's done", () => {

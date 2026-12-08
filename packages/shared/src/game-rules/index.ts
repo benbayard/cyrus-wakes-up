@@ -2,6 +2,7 @@ export * from "./clock-display.ts";
 export * from "./cyrus-abilities.ts";
 export * from "./doors-and-climbing.ts";
 export * from "./game-state.ts";
+export * from "./goblin.ts";
 export * from "./interactions.ts";
 export * from "./loose-item-rules.ts";
 export * from "./mess-hazards.ts";

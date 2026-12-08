@@ -7,12 +7,7 @@ import {
   getLooseItemHomeDefinition,
   pushPositionOutOfFurniture,
 } from "../apartment/index.ts";
-import {
-  freshlyCarriedItemCooldownKey,
-  getBlockingFootprintsInGameState,
-  startDoItAgainCooldown,
-  startTroubleBreather,
-} from "./doors-and-climbing.ts";
+import { getBlockingFootprintsInGameState, startTroubleBreather } from "./doors-and-climbing.ts";
 import { addRecentHappening, type GameState, type LooseItemState, type LooseItemWhereabouts } from "./game-state.ts";
 import { changeParentSanity, recordBooBoo } from "./round-rules.ts";
 import { gameTuning } from "./tuning.ts";
@@ -159,60 +154,13 @@ export function startGrabbingLooseItem(gameState: GameState, looseItemIdentifier
 }
 
 /**
- * Cyrus picks something up to make a mess with: a toy out of the toy box (or a sock out of
- * the hamper…), or something off the floor to move somewhere worse. He crawls off with it
- * until he drops it. One thing at a time.
- */
-export function startCarryingLooseItem(gameState: GameState, looseItemIdentifier: string): GameState {
-  const looseItem = getLooseItemState(gameState, looseItemIdentifier);
-  const wasPutAway = looseItem?.whereabouts.kind === "putAway";
-  // Making a mess and getting hurt are separate moments: this toy can't hurt him until a
-  // while after he drops it (the cooldown is held at full while he carries it).
-  const stateWithItemInHands: GameState = startDoItAgainCooldown(
-    {
-      ...setLooseItemWhereabouts(gameState, looseItemIdentifier, { kind: "inCyrusHands" }),
-      cyrusStatus: {
-        ...gameState.cyrusStatus,
-        itemInCyrusHands: { looseItemIdentifier, stage: "carrying", millisecondsLeftInStage: 0 },
-      },
-    },
-    freshlyCarriedItemCooldownKey(looseItemIdentifier),
-    gameTuning.cyrusFreshlyCarriedItemIsHarmlessForMilliseconds,
-  );
-  if (!wasPutAway) {
-    return stateWithItemInHands;
-  }
-  const homeIdentifier = getLooseItemDefinition(looseItemIdentifier)?.homeIdentifier ?? "";
-  const homeName = getLooseItemHomeDefinition(homeIdentifier)?.displayName ?? "box";
-  return addRecentHappening(
-    stateWithItemInHands,
-    `Cyrus took the ${getLooseItemDisplayName(looseItemIdentifier)} out of the ${homeName}!`,
-  );
-}
-
-/** Cyrus lets go of whatever he's carrying: it lands on the floor wherever he is. */
-export function dropLooseItemCyrusIsCarrying(gameState: GameState): GameState {
-  const itemInCyrusHands = gameState.cyrusStatus.itemInCyrusHands;
-  if (itemInCyrusHands?.stage !== "carrying") {
-    return gameState;
-  }
-  return {
-    ...setLooseItemWhereabouts(gameState, itemInCyrusHands.looseItemIdentifier, {
-      kind: "onFloor",
-      position: findOpenFloorNear(gameState, gameState.playerPositions.cyrus),
-    }),
-    cyrusStatus: { ...gameState.cyrusStatus, itemInCyrusHands: null },
-  };
-}
-
-/**
  * Cyrus's grab → chew timer. A grab that runs its course turns into chewing (the Uh-oh
- * countdown); a chew that runs its course means he swallowed it. Carrying has no timer.
+ * countdown); a chew that runs its course means he swallowed it.
  */
 export function advanceLooseItemTimers(gameState: GameState, elapsedMilliseconds: number): GameState {
   let updatedState = gameState;
   const itemInCyrusHands = updatedState.cyrusStatus.itemInCyrusHands;
-  if (itemInCyrusHands === null || itemInCyrusHands.stage === "carrying") {
+  if (itemInCyrusHands === null) {
     return updatedState;
   }
   const itemName = getLooseItemDisplayName(itemInCyrusHands.looseItemIdentifier);

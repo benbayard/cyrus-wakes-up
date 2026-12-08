@@ -18,6 +18,9 @@ export type SoundCue =
   | "wobbleStarted"
   | "cyrusPickedUp"
   | "clutterPutAway"
+  | "goblinAppeared"
+  | "goblinDroppedSomething"
+  | "goblinShooed"
   | "newTicket"
   | "taskStepDone"
   | "ticketMissed"
@@ -113,6 +116,21 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
     countKnockedDownObjects(nextGameState) < countKnockedDownObjects(previousGameState)
   ) {
     soundCues.push("clutterPutAway");
+  }
+
+  // The goblin: a cackle when it creeps out, a plop for each thing it dumps, a yelp when shooed.
+  const previousGoblin = previousGameState.goblin;
+  const nextGoblin = nextGameState.goblin;
+  if (previousGoblin.phase === "away" && nextGoblin.phase === "visiting") {
+    soundCues.push("goblinAppeared");
+  }
+  if (previousGoblin.phase === "visiting" && nextGoblin.phase === "visiting") {
+    if (nextGoblin.plannedDrops.length < previousGoblin.plannedDrops.length && !nextGoblin.isRunningAway) {
+      soundCues.push("goblinDroppedSomething");
+    }
+    if (nextGoblin.isRunningAway && !previousGoblin.isRunningAway) {
+      soundCues.push("goblinShooed");
+    }
   }
 
   // Tickets and power-ups. A finished ticket disappears and pays a power-up; a missed one just disappears.

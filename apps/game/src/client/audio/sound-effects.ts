@@ -281,6 +281,42 @@ const soundRecipes: Record<SoundCue, (audioContext: AudioContext, outputNode: Au
       volume: 0.35,
     });
   },
+  // The goblin creeping out of the trash can: a quick, wicked little "hee-hee-hee".
+  goblinAppeared: (audioContext, outputNode) => {
+    for (const [noteIndex, startFrequencyInHertz] of [880, 940, 1000].entries()) {
+      setTimeout(
+        () =>
+          playTone(audioContext, outputNode, {
+            startFrequencyInHertz,
+            endFrequencyInHertz: startFrequencyInHertz * 0.8,
+            durationInSeconds: 0.11,
+            waveform: "square",
+            volume: 0.22,
+            lowPassCutoffInHertz: 2400,
+          }),
+        noteIndex * 120,
+      );
+    }
+  },
+  // Something dumped on the floor: a soft "plop".
+  goblinDroppedSomething: (audioContext, outputNode) => {
+    playTone(audioContext, outputNode, {
+      startFrequencyInHertz: 260,
+      endFrequencyInHertz: 120,
+      durationInSeconds: 0.18,
+      volume: 0.35,
+    });
+    playNoise(audioContext, outputNode, { durationInSeconds: 0.08, startFilterFrequencyInHertz: 700, volume: 0.15 });
+  },
+  // Shooed: a startled squeak that zips upward as it legs it.
+  goblinShooed: (audioContext, outputNode) =>
+    playTone(audioContext, outputNode, {
+      startFrequencyInHertz: 600,
+      endFrequencyInHertz: 1500,
+      durationInSeconds: 0.3,
+      waveform: "triangle",
+      volume: 0.35,
+    }),
   // A cartoon "bonk".
   booBoo: (audioContext, outputNode) => {
     playTone(audioContext, outputNode, {

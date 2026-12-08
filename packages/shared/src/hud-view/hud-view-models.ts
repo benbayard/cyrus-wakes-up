@@ -377,6 +377,17 @@ export function describeAlerts(gameState: GameState, viewerRole: PlayerRole): Al
       testIdentifier: "containment-alert",
     });
   }
+  // The goblin's out: the parent should go and shoo it; Cyrus gets a friend making mess for him.
+  if (gameState.goblin.phase === "visiting" && !gameState.goblin.isRunningAway) {
+    alerts.push({
+      alertKey: "goblin",
+      icon: "broom",
+      title: isParent ? "A goblin's making a mess!" : "A goblin's making mess!",
+      detail: isParent ? "Catch it and shoo it away" : "More to slide about in",
+      tone: isParent ? "urgent" : "info",
+      testIdentifier: "goblin-alert",
+    });
+  }
   const carryMillisecondsRemaining = gameState.parentStatus.carryMillisecondsRemaining;
   if (cyrusStatus.isBeingCarried && carryMillisecondsRemaining !== null) {
     alerts.push({
@@ -458,6 +469,7 @@ export interface ActionButtonView {
 const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>> = {
   openObject: "door",
   closeObject: "door",
+  shooGoblin: "broom",
   openDoor: "door",
   closeDoor: "door",
   pushDoorOpen: "door",
@@ -465,8 +477,6 @@ const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>>
   cleanUpObject: "broom",
   climbOnto: "climb",
   grabLooseItem: "crayon",
-  carryOffLooseItem: "hands",
-  dropLooseItemAsCyrus: "hands",
   slideInMess: "alert",
   pickUpLooseItem: "hands",
   putLooseItemAway: "broom",
@@ -483,13 +493,12 @@ const actionIcons: Readonly<Record<AvailableInteraction["action"], HudIconName>>
 
 /** Short labels for the big button; the rules' longer wording names the object ("Open the drawer"). */
 const actionLabels: Readonly<Partial<Record<AvailableInteraction["action"], string>>> = {
+  shooGoblin: "Shoo!",
   closeObject: "Close it",
   cleanUpObject: "Clean up",
   pickUpLooseItem: "Pick up",
   putLooseItemAway: "Put away",
   grabLooseItem: "Grab it!",
-  carryOffLooseItem: "Take it",
-  dropLooseItemAsCyrus: "Drop it",
   slideInMess: "Slide!",
   dropCarriedLooseItem: "Drop it",
   takeLooseItemFromCyrus: "Take it!",
@@ -543,13 +552,7 @@ export function describeActionButton(
     icon = containmentKind === "squeakyToy" ? "duck" : containmentKind === "playpen" ? "playpen" : "chair";
     label = containmentKind === "squeakyToy" ? "Squeak!" : "Throw peas";
   }
-  // Taking a toy he's carrying off isn't an emergency; taking something he's about to eat is.
-  const isEmergency =
-    emergencyActions.has(interaction.action) &&
-    (interaction.action !== "takeLooseItemFromCyrus" || isCyrusTryingToEatSomething(gameState.cyrusStatus.itemInCyrusHands));
-  if (interaction.action === "takeLooseItemFromCyrus" && !isEmergency) {
-    label = "Take it";
-  }
+  const isEmergency = emergencyActions.has(interaction.action);
   return { icon, label, state: isEmergency ? "emergency" : "ready" };
 }
 
@@ -957,7 +960,9 @@ export interface WayfindingTargetView {
         /** The furniture or station there, which the scene outlines. */
         readonly objectIdentifier: string;
       }
-    | { readonly kind: "character"; readonly role: PlayerRole };
+    | { readonly kind: "character"; readonly role: PlayerRole }
+    /** The goblin, wherever it's scurrying (its 3D model reports where it is on screen). */
+    | { readonly kind: "goblin" };
   /** What to do there, in a couple of words: "Take it!", "Toy box", "Sink". */
   readonly label: string;
   readonly tone: WayfindingTone;
@@ -1003,6 +1008,11 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
       // First step of a change: go and get him (then the changing table lights up, below).
       targets.push({ targetKey: "cyrus", target: { kind: "character", role: "cyrus" }, label: "Pick him up", tone: "danger" });
     }
+  }
+
+  // The goblin making a mess: shoo it before it drops everything it's carrying.
+  if (gameState.phase === "cyrusAwake" && gameState.goblin.phase === "visiting" && !gameState.goblin.isRunningAway) {
+    targets.push({ targetKey: "goblin", target: { kind: "goblin" }, label: "Shoo!", tone: "danger" });
   }
 
   if (parentStatus.carriedLooseItemIdentifier !== null) {
@@ -1054,7 +1064,7 @@ export function describeWayfindingTargets(gameState: GameState, viewerRole: Play
  * of furniture or a station, a loose item, or Cyrus himself. Keys are stable strings so the
  * scene can check "am I highlighted?" cheaply every frame.
  */
-export type HighlightKey = `object:${string}` | `looseItem:${string}` | `character:${PlayerRole}`;
+export type HighlightKey = `object:${string}` | `looseItem:${string}` | `character:${PlayerRole}` | "goblin";
 
 /**
  * What the player's buttons would act on, from the interactions available right now: the
@@ -1094,17 +1104,6 @@ export function describeInteractionHighlights(
           highlightKeys.add(`looseItem:${target}`);
         }
         break;
-      case "carryOffLooseItem": {
-        // Off the floor: outline the item. Out of a home: outline the home (the item is inside it).
-        const looseItem = target ? gameState.looseItems.find((candidate) => candidate.looseItemIdentifier === target) : undefined;
-        const homeIdentifier = target ? getLooseItemDefinition(target)?.homeIdentifier : undefined;
-        if (looseItem?.whereabouts.kind === "onFloor") {
-          highlightKeys.add(`looseItem:${looseItem.looseItemIdentifier}`);
-        } else if (homeIdentifier) {
-          highlightKeys.add(`object:${homeIdentifier}`);
-        }
-        break;
-      }
       case "slideInMess":
         // The mess key is already "looseItem:…" or "object:…", the same shape as a highlight key.
         if (target) {
@@ -1135,9 +1134,11 @@ export function describeInteractionHighlights(
       case "rescueCyrusOffFurniture":
         highlightKeys.add("character:cyrus");
         break;
+      case "shooGoblin":
+        highlightKeys.add("goblin");
+        break;
       case "putCyrusDown":
       case "dropCarriedLooseItem":
-      case "dropLooseItemAsCyrus":
       case "escapeContainment":
         break;
     }

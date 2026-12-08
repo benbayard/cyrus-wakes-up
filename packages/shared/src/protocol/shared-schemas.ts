@@ -91,7 +91,7 @@ export const gameStateSchema = z.object({
     itemInCyrusHands: z
       .object({
         looseItemIdentifier: z.string(),
-        stage: z.enum(["carrying", "grabbing", "chewing"]),
+        stage: z.enum(["grabbing", "chewing"]),
         millisecondsLeftInStage: z.number(),
       })
       .nullable(),
@@ -147,6 +147,18 @@ export const gameStateSchema = z.object({
   completedTicketCount: z.number().int().nonnegative(),
   millisecondsUntilNextTicket: z.number(),
   randomNumberGeneratorState: z.number().int().nonnegative(),
+  goblin: z.discriminatedUnion("phase", [
+    z.object({ phase: z.literal("away"), millisecondsUntilItCanCome: z.number().nonnegative() }),
+    z.object({
+      phase: z.literal("visiting"),
+      position: floorPositionSchema,
+      headingInRadians: z.number(),
+      waypoints: z.array(floorPositionSchema).readonly(),
+      plannedDrops: z.array(z.object({ looseItemIdentifier: z.string(), dropSpot: floorPositionSchema })).readonly(),
+      isRunningAway: z.boolean(),
+      pauseMillisecondsRemaining: z.number().nonnegative(),
+    }),
+  ]),
 }) satisfies z.ZodType<GameState>;
 
 export const interactionActionSchema = z.enum([
@@ -154,8 +166,6 @@ export const interactionActionSchema = z.enum([
   "pullObjectDown",
   "climbOnto",
   "grabLooseItem",
-  "carryOffLooseItem",
-  "dropLooseItemAsCyrus",
   "slideInMess",
   "pushDoorOpen",
   "closeObject",
@@ -169,6 +179,7 @@ export const interactionActionSchema = z.enum([
   "putCyrusDown",
   "openDoor",
   "closeDoor",
+  "shooGoblin",
   "sootheCyrus",
   "changeDiaper",
   "doTaskStep",

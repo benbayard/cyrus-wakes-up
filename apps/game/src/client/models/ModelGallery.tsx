@@ -9,6 +9,7 @@ import { BirthdayDecorationsModel } from "./BirthdayDecorationsModel.tsx";
 import { DogBowlModel } from "./ClutterModels.tsx";
 import { CyrusModel } from "./CyrusModel.tsx";
 import { createCharacterMotion } from "./character-motion.ts";
+import { GoblinModel } from "./GoblinModel.tsx";
 import { InteractiveObjectLocalModel, MouthableWarningRing } from "./interactive-object-models.tsx";
 import { LivingRoomRugModel } from "./LivingRoomRugModel.tsx";
 import { getLooseItemScaleWhenHeld, LooseItemModel } from "./LooseItemModels.tsx";
@@ -179,6 +180,21 @@ const galleryEntries: readonly GalleryEntry[] = [
         motion={stateIndex === 4 ? galleryCrawlingMotion : stateIndex === 5 ? gallerySprintingMotion : galleryStandingStill}
         isBeingCarried={stateIndex === 6}
       />
+    ),
+  },
+  {
+    entryName: "Goblin",
+    groupName: "Characters",
+    stateLabels: ["on its own", "next to Cyrus"],
+    renderModel: (stateIndex) => (
+      <>
+        <GoblinModel />
+        {stateIndex === 1 && (
+          <group position={[0.6, 0, 0]}>
+            <CyrusModel motion={galleryStandingStill} />
+          </group>
+        )}
+      </>
     ),
   },
   {

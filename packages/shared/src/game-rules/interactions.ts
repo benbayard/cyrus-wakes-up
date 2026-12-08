@@ -7,11 +7,9 @@ import {
   getLooseItemDefinition,
   getLooseItemHomeDefinition,
   interactiveObjectDefinitions,
-  looseItemHomeDefinitions,
 } from "../apartment/index.ts";
 import {
   canCyrusGetIntoTroubleNow,
-  canCyrusHurtHimselfWithItemYet,
   canReachWithoutGoingThroughWalls,
   climbCooldownKey,
   findDoorInteractions,
@@ -30,15 +28,14 @@ import {
   isCyrusTryingToEatSomething,
   type PlayerRole,
 } from "./game-state.ts";
+import { canParentShooTheGoblin, shooTheGoblin } from "./goblin.ts";
 import {
   dropCarriedLooseItem,
-  dropLooseItemCyrusIsCarrying,
   getLooseItemDisplayName,
   getLooseItemHomeFootprint,
   isLooseItemHomeOpenToCyrus,
   pickUpLooseItem,
   putCarriedLooseItemAway,
-  startCarryingLooseItem,
   startGrabbingLooseItem,
   takeLooseItemFromCyrus,
 } from "./loose-item-rules.ts";
@@ -62,8 +59,6 @@ export type InteractionAction =
   | "pullObjectDown"
   | "climbOnto"
   | "grabLooseItem"
-  | "carryOffLooseItem"
-  | "dropLooseItemAsCyrus"
   | "slideInMess"
   | "pushDoorOpen"
   // Parent
@@ -78,6 +73,7 @@ export type InteractionAction =
   | "putCyrusDown"
   | "openDoor"
   | "closeDoor"
+  | "shooGoblin"
   // Parent, hold-to-fill
   | "sootheCyrus"
   | "changeDiaper"
@@ -287,9 +283,9 @@ function findParentLooseItemInteractions(gameState: GameState): InteractionCandi
 }
 
 /**
- * Loose items for Cyrus. Hands empty: grab something mouthable off the floor (to chew), pick
- * up anything else off the floor, or take one thing out of a home (to spread around the
- * apartment). Carrying something: drop it wherever he is.
+ * Loose items for Cyrus: grab something mouthable off the floor or out of a cabinet he's
+ * opened (to chew), or slide about in bigger mess. (He doesn't make messes himself: the
+ * goblin does that, see goblin.ts.)
  */
 function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandidate[] {
   const cyrusPosition = gameState.playerPositions.cyrus;
@@ -297,18 +293,7 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
   const itemInCyrusHands = gameState.cyrusStatus.itemInCyrusHands;
 
   if (itemInCyrusHands !== null) {
-    return itemInCyrusHands.stage === "carrying"
-      ? [
-          {
-            action: "dropLooseItemAsCyrus",
-            targetIdentifier: null,
-            buttonLabel: `Drop the ${getLooseItemDisplayName(itemInCyrusHands.looseItemIdentifier)}`,
-            distanceInMetres: 0,
-            // Below the furniture he's next to: dropping things is what he does on his way past.
-            priority: ordinaryPriority + 1,
-          },
-        ]
-      : [];
+    return [];
   }
 
   const availableInteractions: InteractionCandidate[] = [];
@@ -321,12 +306,36 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
       continue;
     }
     // Small things go in his mouth; bigger mess on the floor is for sliding about in (see mess-hazards.ts).
-    // Not a toy he's only just been carrying about, though: that has to sit a while first.
+    if (getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth && canCyrusGetIntoTroubleNow(gameState)) {
+      availableInteractions.push({
+        action: "grabLooseItem",
+        targetIdentifier: looseItem.looseItemIdentifier,
+        buttonLabel: `Grab the ${getLooseItemDisplayName(looseItem.looseItemIdentifier)}`,
+        distanceInMetres,
+        priority: ordinaryPriority,
+      });
+    }
+  }
+  // Something mouth-sized inside a cabinet he's opened (the sponge under the sink): straight in
+  // his mouth. Only cabinets, not the toy box or the hamper: those are for tidying into.
+  for (const looseItem of gameState.looseItems) {
+    const looseItemDefinition = getLooseItemDefinition(looseItem.looseItemIdentifier);
+    const homeIdentifier = looseItemDefinition?.homeIdentifier;
+    const homeObject = homeIdentifier ? getInteractiveObjectDefinition(homeIdentifier) : undefined;
+    const homeFootprint = homeIdentifier ? getLooseItemHomeFootprint(homeIdentifier) : null;
     if (
-      getLooseItemDefinition(looseItem.looseItemIdentifier)?.cyrusCanPutItInHisMouth &&
-      canCyrusHurtHimselfWithItemYet(gameState, looseItem.looseItemIdentifier) &&
-      canCyrusGetIntoTroubleNow(gameState)
+      looseItem.whereabouts.kind !== "putAway" ||
+      !looseItemDefinition?.cyrusCanPutItInHisMouth ||
+      homeObject?.objectKind !== "openable" ||
+      !homeIdentifier ||
+      !homeFootprint ||
+      !isLooseItemHomeOpenToCyrus(gameState, homeIdentifier) ||
+      !canCyrusGetIntoTroubleNow(gameState)
     ) {
+      continue;
+    }
+    const distanceInMetres = distanceFromPositionToFootprint(cyrusPosition, homeFootprint);
+    if (distanceInMetres <= reach) {
       availableInteractions.push({
         action: "grabLooseItem",
         targetIdentifier: looseItem.looseItemIdentifier,
@@ -338,13 +347,9 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
   }
   for (const mess of listMessesOnTheFloor(gameState)) {
     const distanceInMetres = distanceBetweenFloorPositions(cyrusPosition, mess.position);
-    // Just slid about in this one, or only just dropped it there himself? Not yet.
-    const messLooseItemIdentifier = mess.messKey.startsWith("looseItem:") ? mess.messKey.slice("looseItem:".length) : null;
-    const isFreshlyCarriedMess =
-      messLooseItemIdentifier !== null && !canCyrusHurtHimselfWithItemYet(gameState, messLooseItemIdentifier);
+    // Just slid about in this one? Not again for a while.
     if (
       distanceInMetres <= reach &&
-      !isFreshlyCarriedMess &&
       canCyrusGetIntoTroubleNow(gameState) &&
       getDoItAgainCooldownRemaining(gameState, slipCooldownKey(mess.messKey)) <= 0
     ) {
@@ -358,31 +363,6 @@ function findCyrusLooseItemInteractions(gameState: GameState): InteractionCandid
     }
   }
 
-  for (const homeDefinition of looseItemHomeDefinitions) {
-    const homeFootprint = getLooseItemHomeFootprint(homeDefinition.homeIdentifier);
-    if (!homeFootprint || !isLooseItemHomeOpenToCyrus(gameState, homeDefinition.homeIdentifier)) {
-      continue;
-    }
-    const firstItemPutAwayHere = gameState.looseItems.find(
-      (looseItem) =>
-        looseItem.whereabouts.kind === "putAway" &&
-        getLooseItemDefinition(looseItem.looseItemIdentifier)?.homeIdentifier === homeDefinition.homeIdentifier,
-    );
-    if (!firstItemPutAwayHere) {
-      continue;
-    }
-    const distanceInMetres = distanceFromPositionToFootprint(cyrusPosition, homeFootprint);
-    if (distanceInMetres <= reach) {
-      availableInteractions.push({
-        action: "carryOffLooseItem",
-        targetIdentifier: firstItemPutAwayHere.looseItemIdentifier,
-        buttonLabel: `Take out the ${getLooseItemDisplayName(firstItemPutAwayHere.looseItemIdentifier)}`,
-        distanceInMetres,
-        // Beats climbing the toy box he's standing next to: emptying it is the better prank.
-        priority: carryingPriority,
-      });
-    }
-  }
   return availableInteractions;
 }
 
@@ -557,9 +537,10 @@ function describeWhatAnInteractionReachesFor(
       return doorTarget && targetIdentifier ? { ...doorTarget, exceptDoorIdentifier: targetIdentifier } : null;
     }
     case "grabLooseItem":
+      // Off the floor, or out of the cabinet it's kept in.
+      return looseItemOnFloorTarget(targetIdentifier) ?? homeOfLooseItemTarget(targetIdentifier);
     case "pickUpLooseItem":
       return looseItemOnFloorTarget(targetIdentifier);
-    case "carryOffLooseItem":
     case "putLooseItemAway":
       return homeOfLooseItemTarget(targetIdentifier);
     case "slideInMess": {
@@ -578,7 +559,8 @@ function describeWhatAnInteractionReachesFor(
     case "pickUpCyrus":
     case "rescueCyrusOffFurniture":
       return cyrusTarget();
-    case "dropLooseItemAsCyrus":
+    case "shooGoblin":
+      return gameState.goblin.phase === "visiting" ? { target: gameState.goblin.position } : null;
     case "dropCarriedLooseItem":
     case "putCyrusDown":
     case "escapeContainment":
@@ -648,8 +630,21 @@ export function getAvailableInteractions(gameState: GameState, role: PlayerRole)
     const doorInteractions = findDoorInteractions(gameState, "parent").map(
       (doorInteraction): InteractionCandidate => ({ ...doorInteraction, priority: ordinaryPriority + 0.75 }),
     );
+    // The goblin scurrying past: shooing it beats chores and tidying (every second it stays is more mess).
+    const goblinInteractions: InteractionCandidate[] = canParentShooTheGoblin(gameState)
+      ? [
+          {
+            action: "shooGoblin",
+            targetIdentifier: null,
+            buttonLabel: "Shoo the goblin",
+            distanceInMetres: 0,
+            priority: ordinaryPriority - 0.5,
+          },
+        ]
+      : [];
     availableInteractions = [
       ...interactionsWithCyrus,
+      ...goblinInteractions,
       ...findParentLooseItemInteractions(gameState),
       ...objectInteractions,
       ...doorInteractions,
@@ -773,12 +768,6 @@ export function applyInteraction(
     case "grabLooseItem":
       return { gameState: startGrabbingLooseItem(gameState, targetIdentifier), wasApplied: true };
 
-    case "carryOffLooseItem":
-      return { gameState: startCarryingLooseItem(gameState, targetIdentifier), wasApplied: true };
-
-    case "dropLooseItemAsCyrus":
-      return { gameState: dropLooseItemCyrusIsCarrying(gameState), wasApplied: true };
-
     case "slideInMess":
       // Held at full while he's in it; it counts down once he's out (see advanceDoItAgainCooldowns).
       return {
@@ -794,6 +783,9 @@ export function applyInteraction(
         gameState: setDoorOpen(gameState, targetIdentifier, requestedInteraction.action === "openDoor"),
         wasApplied: true,
       };
+
+    case "shooGoblin":
+      return { gameState: shooTheGoblin(gameState), wasApplied: true };
 
     case "climbOnto": {
       const objectDefinition = getInteractiveObjectDefinition(targetIdentifier);

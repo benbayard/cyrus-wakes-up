@@ -194,38 +194,6 @@ describe("reaching across walls", () => {
   });
 });
 
-describe("a toy he's just picked up to make a mess with", () => {
-  it("can't hurt him until a while after he drops it", () => {
-    const besideTheToyBox = { x: 5.2, z: 7.9 };
-    let gameState: GameState = {
-      ...createAwakeStateWithPlayersAt({ parent: farAwayInTheKitchen, cyrus: besideTheToyBox }),
-      looseItems: [{ looseItemIdentifier: "livingRoomCrayon", whereabouts: { kind: "putAway" } }],
-    };
-    gameState = doInteraction(gameState, "cyrus", "carryOffLooseItem", "livingRoomCrayon");
-    // Carries it about for a good while: still harmless the whole time.
-    gameState = advanceGameClock(gameState, 15_000);
-    gameState = doInteraction(gameState, "cyrus", "dropLooseItemAsCyrus", null);
-    expect(availableActions(gameState, "cyrus")).not.toContain("grabLooseItem:livingRoomCrayon");
-    gameState = advanceGameClock(gameState, gameTuning.cyrusFreshlyCarriedItemIsHarmlessForMilliseconds - 500);
-    expect(availableActions(gameState, "cyrus")).not.toContain("grabLooseItem:livingRoomCrayon");
-    gameState = advanceGameClock(gameState, 1_000);
-    expect(availableActions(gameState, "cyrus")).toContain("grabLooseItem:livingRoomCrayon");
-  });
-
-  it("can't be slid in straight after he drops it either", () => {
-    const besideTheHamper = { x: 6.45, z: 8.0 };
-    let gameState: GameState = {
-      ...createAwakeStateWithPlayersAt({ parent: farAwayInTheKitchen, cyrus: besideTheHamper }),
-      looseItems: [{ looseItemIdentifier: "livingRoomCouchLaundry", whereabouts: { kind: "putAway" } }],
-    };
-    gameState = doInteraction(gameState, "cyrus", "carryOffLooseItem", "livingRoomCouchLaundry");
-    gameState = doInteraction(gameState, "cyrus", "dropLooseItemAsCyrus", null);
-    expect(availableActions(gameState, "cyrus")).not.toContain("slideInMess:looseItem:livingRoomCouchLaundry");
-    gameState = advanceGameClock(gameState, gameTuning.cyrusFreshlyCarriedItemIsHarmlessForMilliseconds + 500);
-    expect(availableActions(gameState, "cyrus")).toContain("slideInMess:looseItem:livingRoomCouchLaundry");
-  });
-});
-
 describe("a breather between bits of trouble", () => {
   it("after climbing down from the couch, Cyrus can't climb anything or slide in anything for a while", () => {
     let gameState: GameState = {
