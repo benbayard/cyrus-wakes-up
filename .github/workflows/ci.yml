@@ -83,11 +83,15 @@ jobs:
         if: steps.credentials.outputs.available == 'true'
         name: Create or update this pull request's preview (own isolated Durable Objects)
         working-directory: apps/game
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-preview.jsonl
         run: |
-          set -o pipefail
-          previewOutput="$(pnpm exec wrangler preview --name "pr-${{ github.event.pull_request.number }}" --json)"
-          printf '%s\n' "$previewOutput"
-          previewUrl="$(printf '%s' "$previewOutput" | jq -er '.preview.urls[0]')"
+          # Wrangler prints asset upload progress to stdout even with --json.
+          pnpm exec wrangler preview --name "pr-${{ github.event.pull_request.number }}"
+          previewUrl="$(jq -ers '
+            map(select(.type == "preview")) | last |
+            .preview_urls[0] // error("Wrangler did not return a preview URL")
+          ' "$WRANGLER_OUTPUT_FILE_PATH")"
           echo "url=$previewUrl" >> "$GITHUB_OUTPUT"
       - if: steps.credentials.outputs.available == 'true'
         name: Wait for the preview to answer its health check
@@ -107,12 +111,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
       - if: steps.credentials.outputs.available == 'true'
         run: pnpm exec playwright install --with-deps chromium
-      - if: steps.credentials.outputs.available == 'true'
+      - id: e2e
+        if: steps.credentials.outputs.available == 'true'
         name: Two-phone end-to-end tests against the preview
         run: pnpm e2e
         env:
           E2E_BASE_URL: ${{ steps.preview.outputs.url }}
-      - if: failure() && steps.credentials.outputs.available == 'true'
+      - if: failure() && steps.e2e.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report

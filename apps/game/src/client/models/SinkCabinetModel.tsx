@@ -1,10 +1,11 @@
+import { CabinetPanel } from "./FixtureDetails.tsx";
 import {
   gameplayHighlightColors,
   type OpenableModelProps,
   requireOpenableDefinition,
   toyPalette,
 } from "./model-palette-and-definitions.ts";
-import { ToyBall, ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
+import { ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
 
 /**
  * The cupboard under the kitchen sink (openable; the dish sponge is hidden in it).
@@ -12,7 +13,7 @@ import { ToyBall, ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
  * the toe kick up to the openable height (0.55 m). The cupboard's hollow inside is part
  * of the counter model; this model adds the doors, a cleaning bottle and a bucket.
  *
- * Closed: two mint doors with round knobs.
+ * Closed: two panelled doors with brass knobs.
  * Open: both doors swung wide (≈110°) into the room with warm orange inner faces, and an
  * orange glow on the cupboard floor, so the parent spots the open cupboard from afar.
  */
@@ -41,11 +42,11 @@ export function SinkCabinetModel({ isOpen }: OpenableModelProps) {
           rotation={[0, isOpen ? swingAngle : 0, 0]}
         >
           {/* The door reaches from its hinge towards the middle of the cupboard. */}
-          <ToyBlock
-            size={[doorWidthInMetres, doorHeightInMetres, doorThicknessInMetres]}
-            cornerRadius={0.012}
-            position={[(-hingeSideSign * doorWidthInMetres) / 2, doorCentreY, doorThicknessInMetres / 2]}
-            color="#7cc6b6"
+          <CabinetPanel
+            width={doorWidthInMetres}
+            height={doorHeightInMetres}
+            position={[(-hingeSideSign * doorWidthInMetres) / 2, doorCentreY, doorThicknessInMetres]}
+            handle={hingeSideSign < 0 ? "right" : "left"}
             castShadow={isOpen}
           />
           {isOpen && (
@@ -57,19 +58,12 @@ export function SinkCabinetModel({ isOpen }: OpenableModelProps) {
               glowStrength={gameplayHighlightColors.openedByCyrusGlowStrength}
             />
           )}
-          <ToyBall
-            radius={0.018}
-            isTiny
-            position={[-hingeSideSign * (doorWidthInMetres - 0.05), doorTopHeightInMetres - 0.08, doorThicknessInMetres + 0.012]}
-            color={toyPalette.steel}
-            metalness={0.4}
-          />
         </group>
       ))}
       {isOpen && (
         <ToyBlock
           size={[cabinetWidthInMetres - 0.04, 0.006, 0.5]}
-          position={[0, doorBottomHeightInMetres - 0.003, hingeLineZ - 0.26]}
+          position={[0, doorBottomHeightInMetres + 0.013, hingeLineZ - 0.26]}
           color={gameplayHighlightColors.openedByCyrus}
           glowColor={gameplayHighlightColors.openedByCyrus}
           glowStrength={gameplayHighlightColors.openedByCyrusGlowStrength}
@@ -87,7 +81,19 @@ export function SinkCabinetModel({ isOpen }: OpenableModelProps) {
         height={0.2}
         radialSegments={14}
         position={[0.15, doorBottomHeightInMetres + 0.1, hingeLineZ - 0.25]}
-        color={toyPalette.partyRed}
+        color="#df694a"
+      />
+      <ToyCylinder
+        radius={0.134}
+        height={0.022}
+        position={[0.15, doorBottomHeightInMetres + 0.2, hingeLineZ - 0.25]}
+        color="#e99068"
+      />
+      <ToyCylinder
+        radius={0.119}
+        height={0.003}
+        position={[0.15, doorBottomHeightInMetres + 0.211, hingeLineZ - 0.25]}
+        color="#a33930"
       />
     </group>
   );

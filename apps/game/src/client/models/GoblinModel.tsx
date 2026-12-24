@@ -62,7 +62,7 @@ export function GoblinModel(props: { readonly limbPivots?: GoblinLimbPivots }) {
       {([-1, 1] as const).map((sideSign) => (
         <group
           key={`leg${sideSign}`}
-          ref={sideSign === -1 ? limbPivots?.leftLeg : limbPivots?.rightLeg}
+          ref={(sideSign === -1 ? limbPivots?.leftLeg : limbPivots?.rightLeg) ?? null}
           position={[sideSign * 0.055, 0.14, 0]}
         >
           <TaperedLimb topRadius={0.034} bottomRadius={0.026} length={0.11} color={goblinColors.skinShade} />
@@ -85,7 +85,7 @@ export function GoblinModel(props: { readonly limbPivots?: GoblinLimbPivots }) {
       {([-1, 1] as const).map((sideSign) => (
         <group
           key={`arm${sideSign}`}
-          ref={sideSign === -1 ? limbPivots?.leftArm : limbPivots?.rightArm}
+          ref={(sideSign === -1 ? limbPivots?.leftArm : limbPivots?.rightArm) ?? null}
           position={[sideSign * 0.105, 0.33, 0]}
         >
           <group rotation={[0, 0, sideSign * 0.25]}>

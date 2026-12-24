@@ -154,7 +154,7 @@ const galleryEntries: readonly GalleryEntry[] = [
   {
     entryName: "Parent",
     groupName: "Characters",
-    stateLabels: ["idle", "walking", "carrying Cyrus", "walking with Cyrus", "frazzled walk"],
+    stateLabels: ["idle", "walking", "carrying Cyrus", "walking with Cyrus", "frazzled walk", "portrait"],
     renderModel: (stateIndex) => (
       <>
         <ParentModel
@@ -173,10 +173,25 @@ const galleryEntries: readonly GalleryEntry[] = [
   {
     entryName: "Cyrus",
     groupName: "Characters",
-    stateLabels: ["happy", "crying", "dirty diaper", "gremlin roar", "crawling", "gremlin sprint", "carried"],
+    stateLabels: [
+      "happy",
+      "crying",
+      "dirty diaper",
+      "gremlin roar",
+      "crawling",
+      "gremlin sprint",
+      "carried",
+      "portrait",
+      "napping",
+    ],
     renderModel: (stateIndex) => (
       <CyrusModel
-        mood={{ isCrying: stateIndex === 1, hasDirtyDiaper: stateIndex === 2, isRoaring: stateIndex === 3 }}
+        mood={{
+          isSleeping: stateIndex === 8,
+          isCrying: stateIndex === 1,
+          hasDirtyDiaper: stateIndex === 2,
+          isRoaring: stateIndex === 3,
+        }}
         motion={stateIndex === 4 ? galleryCrawlingMotion : stateIndex === 5 ? gallerySprintingMotion : galleryStandingStill}
         isBeingCarried={stateIndex === 6}
       />
@@ -323,6 +338,7 @@ function GalleryTileScene(props: {
   readonly viewportElementRef: RefObject<HTMLDivElement | null>;
   readonly orbit: TileOrbit;
   readonly stateKey: string;
+  readonly entry: GalleryEntry;
   readonly children: ReactNode;
 }) {
   const tileScene = useMemo(() => {
@@ -347,11 +363,29 @@ function GalleryTileScene(props: {
     }
     // Re-frame the camera whenever the state changes (a knocked-over vase is lower and wider than an upright one).
     if (framing.current.fittedStateKey !== props.stateKey) {
-      reusableBoundingBox.setFromObject(modelGroup);
-      if (!reusableBoundingBox.isEmpty()) {
-        reusableBoundingBox.getBoundingSphere(reusableBoundingSphere);
-        framing.current.centre.copy(reusableBoundingSphere.center);
-        framing.current.distance = (reusableBoundingSphere.radius / Math.sin((tileCamera.fov * Math.PI) / 360)) * 1.05;
+      const { entryName, stateLabels } = props.entry;
+      const parent = entryName.startsWith("Parent");
+      const baby = entryName.startsWith("Cyrus");
+      const label = stateLabels[Number(props.stateKey)];
+      if (parent || baby) {
+        // Don't fit to a skeleton's unposed bind geometry or chase the walk cycle.
+        const portrait = label === "portrait";
+        const crawl = label === "crawling" || label === "gremlin sprint";
+        const carried = label === "carried";
+        const nap = label === "napping";
+        framing.current.centre.set(
+          0,
+          parent ? (portrait ? 1.53 : 0.92) : portrait ? 0.42 : nap ? 0.15 : carried ? 0.254 : 0.33,
+          nap ? -0.14 : baby && !portrait && !crawl ? -0.07 : 0,
+        );
+        framing.current.distance = parent ? (portrait ? 1.09 : 3.42) : portrait ? 1 : crawl || carried ? 1.61 : 1.36;
+      } else {
+        reusableBoundingBox.setFromObject(modelGroup);
+        if (!reusableBoundingBox.isEmpty()) {
+          reusableBoundingBox.getBoundingSphere(reusableBoundingSphere);
+          framing.current.centre.copy(reusableBoundingSphere.center);
+          framing.current.distance = (reusableBoundingSphere.radius / Math.sin((tileCamera.fov * Math.PI) / 360)) * 1.05;
+        }
       }
       framing.current.fittedStateKey = props.stateKey;
     }
@@ -363,8 +397,9 @@ function GalleryTileScene(props: {
     } else {
       props.orbit.idleSwayCentreInRadians = props.orbit.yawInRadians;
     }
-    reusableCameraOffset.set(0, 0, framing.current.distance);
-    reusableCameraOffset.applyAxisAngle(XAxis, -props.orbit.pitchInRadians);
+    reusableCameraOffset.set(0, 0, framing.current.distance * Math.max(1, viewportRectangle.height / viewportRectangle.width));
+    const napping = props.entry.stateLabels[Number(props.stateKey)] === "napping";
+    reusableCameraOffset.applyAxisAngle(XAxis, napping ? -1.05 : -props.orbit.pitchInRadians);
     reusableCameraOffset.applyAxisAngle(YAxis, props.orbit.yawInRadians);
     tileCamera.position.copy(framing.current.centre).add(reusableCameraOffset);
     tileCamera.lookAt(framing.current.centre);
@@ -393,8 +428,9 @@ function GalleryTileScene(props: {
 
   return createPortal(
     <>
-      <hemisphereLight args={["#fff6e8", "#7a6a8e", 1.3]} />
-      <directionalLight position={[3, 6, 4]} intensity={1.5} />
+      <hemisphereLight args={["#fff9ef", "#dbc0c2", 1.55]} />
+      <directionalLight position={[3, 4, 8]} color="#fff5eb" intensity={0.95} />
+      <directionalLight position={[-5, 10, -3.8]} color="#ffe4bc" intensity={1.85} />
       <group ref={modelGroupRef}>{props.children}</group>
     </>,
     tileScene,
@@ -426,7 +462,12 @@ export function ModelGallery() {
       galleryEntries.map((entry) => ({
         entry,
         viewportElementRef: { current: null },
-        orbit: { yawInRadians: 0.4, pitchInRadians: 0.45, lastDraggedAtMilliseconds: 0, idleSwayCentreInRadians: 0.4 },
+        orbit: {
+          yawInRadians: entry.groupName === "Characters" ? Math.PI : 0.4,
+          pitchInRadians: entry.groupName === "Characters" ? 0.12 : entry.isWideTile ? 0.75 : 0.45,
+          lastDraggedAtMilliseconds: 0,
+          idleSwayCentreInRadians: entry.groupName === "Characters" ? Math.PI : 0.4,
+        },
       })),
     [],
   );
@@ -450,6 +491,7 @@ export function ModelGallery() {
               key={tile.entry.entryName}
               viewportElementRef={tile.viewportElementRef}
               orbit={tile.orbit}
+              entry={tile.entry}
               stateKey={String(selectedStateIndex)}
             >
               {tile.entry.renderModel(selectedStateIndex)}
@@ -506,7 +548,11 @@ function GalleryTileCard(props: {
         ref={(element) => {
           tile.viewportElementRef.current = element;
         }}
-        style={{ height: tile.entry.isWideTile ? 560 : 220, cursor: "grab", touchAction: "none" }}
+        style={{
+          height: tile.entry.isWideTile ? 560 : tile.entry.groupName === "Characters" ? 300 : 220,
+          cursor: "grab",
+          touchAction: "none",
+        }}
         onPointerDown={(pointerEvent) => {
           pointerEvent.currentTarget.setPointerCapture(pointerEvent.pointerId);
           lastPointerPosition.current = { x: pointerEvent.clientX, y: pointerEvent.clientY };

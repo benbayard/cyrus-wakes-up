@@ -35,9 +35,10 @@ export function connectToGameRoom(options: {
 
   const opponentRole: PlayerRole = options.myRole === "parent" ? "cyrus" : "parent";
   liveMovementState.localPlayerPosition = roleStartingPositions[options.myRole];
-  liveMovementState.localPlayerHeadingInRadians = 0;
+  // Both follow cameras look north. Face the players on arrival until movement sets a heading.
+  liveMovementState.localPlayerHeadingInRadians = Math.PI;
   liveMovementState.remotePlayerPositionSamples = [
-    { receivedAtMilliseconds: performance.now(), position: roleStartingPositions[opponentRole], headingInRadians: 0 },
+    { receivedAtMilliseconds: performance.now(), position: roleStartingPositions[opponentRole], headingInRadians: Math.PI },
   ];
 
   const socket = new PartySocket({

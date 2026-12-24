@@ -1,27 +1,36 @@
+import { BrassRail, kitchenPaint } from "./FixtureDetails.tsx";
 import {
   gameplayHighlightColors,
   type OpenableModelProps,
   requireOpenableDefinition,
+  requireStationDefinition,
   toyPalette,
 } from "./model-palette-and-definitions.ts";
 import { ToyBall, ToyBlock, ToyCapsule } from "./toy-primitives.tsx";
 
 /**
  * The kitchen utensil drawer (openable). Drawn around its footprint centre, which is the
- * 0.1 m strip just in front of the counter; the drawer front is 0.6 m wide (the footprint
- * width) and its top edge is at the openable height, 0.75 m.
+ * 0.1 m strip just in front of the counter; its left edge clears the dishwasher and its top edge is at the openable height, 0.75 m.
  *
- * Closed: just a mint drawer front with a steel bar handle, flush with the other doors.
+ * Closed: a painted drawer front with a brass bar handle, flush with the other doors.
  * Open: pulled 0.36 m out into the room, showing a drawer box lit warm orange inside
  * (the "Cyrus opened this" colour) with spoons and forks in it.
  */
 const utensilDrawerDefinition = requireOpenableDefinition("kitchenUtensilDrawer");
-const drawerFrontWidthInMetres = utensilDrawerDefinition.footprint.widthAlongX - 0.02;
+// The gameplay area extends 10 cm over the dishwasher. Keep the physical drawer in its cabinet.
+const dishwasher = requireStationDefinition("kitchenDishwasher").footprint;
+const overlap = Math.max(
+  0,
+  dishwasher.centre.x +
+    dishwasher.widthAlongX / 2 -
+    (utensilDrawerDefinition.footprint.centre.x - utensilDrawerDefinition.footprint.widthAlongX / 2),
+);
+const drawerFrontWidthInMetres = utensilDrawerDefinition.footprint.widthAlongX - overlap - 0.01;
 const drawerFrontTopHeightInMetres = utensilDrawerDefinition.heightInMetres;
 const drawerFrontHeightInMetres = 0.13;
-const drawerFrontThicknessInMetres = 0.03;
+const drawerFrontThicknessInMetres = 0.025;
 /** The counter's door fronts sit at the back of this footprint strip; so does the closed drawer. */
-const drawerFrontCentreZ = -utensilDrawerDefinition.footprint.depthAlongZ / 2 + drawerFrontThicknessInMetres / 2;
+const drawerFrontCentreZ = -utensilDrawerDefinition.footprint.depthAlongZ / 2 - 0.02 + drawerFrontThicknessInMetres / 2;
 const drawerBoxDepthInMetres = 0.4;
 const openDrawerPullDistanceInMetres = 0.36;
 
@@ -35,30 +44,15 @@ export function UtensilDrawerModel({ isOpen }: OpenableModelProps) {
     glowStrength: gameplayHighlightColors.openedByCyrusGlowStrength,
   };
   return (
-    <group position={[0, 0, isOpen ? openDrawerPullDistanceInMetres : 0]}>
+    <group position={[overlap / 2, 0, isOpen ? openDrawerPullDistanceInMetres : 0]}>
       <ToyBlock
         size={[drawerFrontWidthInMetres, drawerFrontHeightInMetres, drawerFrontThicknessInMetres]}
         cornerRadius={0.012}
         position={[0, drawerFrontCentreY, drawerFrontCentreZ]}
-        color="#7cc6b6"
+        color={kitchenPaint.frame}
         castShadow={isOpen}
       />
-      <ToyBlock
-        size={[0.22, 0.022, 0.022]}
-        cornerRadius={0.008}
-        position={[0, drawerFrontCentreY, drawerFrontCentreZ + drawerFrontThicknessInMetres / 2 + 0.02]}
-        color={toyPalette.steel}
-        metalness={0.4}
-        roughness={0.35}
-      />
-      {[-1, 1].map((sideSign) => (
-        <ToyBlock
-          key={sideSign}
-          size={[0.018, 0.018, 0.022]}
-          position={[sideSign * 0.1, drawerFrontCentreY, drawerFrontCentreZ + drawerFrontThicknessInMetres / 2 + 0.01]}
-          color={toyPalette.steel}
-        />
-      ))}
+      <BrassRail position={[0, drawerFrontCentreY, drawerFrontCentreZ + drawerFrontThicknessInMetres / 2]} length={0.24} />
       {isOpen && (
         <group>
           {/* Drawer box: orange-lit floor and walls so the open drawer pops out at a glance. */}
