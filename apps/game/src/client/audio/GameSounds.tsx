@@ -1,50 +1,59 @@
 import { detectSoundCues, type PlayerRole } from "@cyrus/shared/game-rules";
 import { useEffect } from "react";
 import { useGameClientStore } from "../state/game-client-store.ts";
-import { playSoundCue, unlockAudioOnFirstInteraction } from "./sound-effects.ts";
+import { createAdaptiveMusic } from "./adaptive-music.ts";
+import { quietCry } from "./cyrus-voice.ts";
+import { playSoundCue, runningAudioOutput, subscribeToMuteChanges } from "./sound-effects.ts";
 
-/**
- * Plays the game's sound effects for as long as the in-game screen is showing: every new
- * snapshot is compared with the previous one (detectSoundCues, in the shared rules package)
- * and each resulting cue is played. Crying also repeats its wail for as long as it lasts. Renders nothing; the store subscription runs outside React
- * renders so sounds never cause re-renders.
- */
-/** How often the wail repeats while Cyrus keeps crying (the first one plays the moment he starts). */
 const cryingWailRepeatIntervalInMilliseconds = 2_200;
 
+/** Snapshots drive both phones' scores and one-shot effects outside React's render loop. */
 export function useGameSoundEffects(myRole: PlayerRole): void {
-  useEffect(() => unlockAudioOnFirstInteraction(), []);
-  // Crying keeps going until the parent soothes him, so the wail does too: a nagging,
-  // repeating "waaah" is what sends a parent running.
   useEffect(() => {
-    let lastWailAtMilliseconds = performance.now();
-    const cryingWailTimer = setInterval(() => {
-      const latestGameState = useGameClientStore.getState().latestGameState;
-      const isCryingRightNow = latestGameState?.phase === "cyrusAwake" && latestGameState.cyrusStatus.isCrying;
-      if (!isCryingRightNow) {
-        // The next wail starts the repeat over (the first one comes from the "cry started" cue).
-        lastWailAtMilliseconds = performance.now();
+    let music: ReturnType<typeof createAdaptiveMusic> | undefined;
+    let repeatCry: number | undefined;
+    const stopCrying = () => {
+      if (repeatCry !== undefined) window.clearInterval(repeatCry);
+      repeatCry = undefined;
+      quietCry();
+    };
+
+    const syncPlayback = () => {
+      const output = runningAudioOutput();
+      const state = useGameClientStore.getState().latestGameState;
+      // The transition cue plays the first wail. Repeat only while it can be heard,
+      // and release an unfinished cry even if a round ends before Cyrus is soothed.
+      if (output && state?.phase === "cyrusAwake" && state.cyrusStatus.isCrying) {
+        repeatCry ??= window.setInterval(() => playSoundCue("cryStarted"), cryingWailRepeatIntervalInMilliseconds);
+      } else if (repeatCry !== undefined) {
+        stopCrying();
+      }
+      if (!output || !state || state.phase === "waitingForPlayers") {
+        music?.update(null);
         return;
       }
-      if (performance.now() - lastWailAtMilliseconds >= cryingWailRepeatIntervalInMilliseconds) {
-        lastWailAtMilliseconds = performance.now();
-        playSoundCue("cryStarted");
+      if (!music && state.phase === "finished") return;
+      music ??= createAdaptiveMusic(output.context as AudioContext, output);
+      music.update(state);
+    };
+
+    syncPlayback();
+    const unsubscribeMute = subscribeToMuteChanges(syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
+    const unsubscribeGame = useGameClientStore.subscribe((next, previous) => {
+      if (previous.latestGameState === next.latestGameState) return;
+      syncPlayback();
+      if (!previous.latestGameState || !next.latestGameState) return;
+      for (const cue of detectSoundCues(previous.latestGameState, next.latestGameState, myRole)) {
+        playSoundCue(cue);
       }
-    }, 200);
-    return () => clearInterval(cryingWailTimer);
-  }, []);
-  useEffect(
-    () =>
-      useGameClientStore.subscribe((nextStoreState, previousStoreState) => {
-        const previousGameState = previousStoreState.latestGameState;
-        const nextGameState = nextStoreState.latestGameState;
-        if (!previousGameState || !nextGameState || previousGameState === nextGameState) {
-          return;
-        }
-        for (const soundCue of detectSoundCues(previousGameState, nextGameState, myRole)) {
-          playSoundCue(soundCue);
-        }
-      }),
-    [myRole],
-  );
+    });
+    return () => {
+      unsubscribeGame();
+      unsubscribeMute();
+      document.removeEventListener("visibilitychange", syncPlayback);
+      stopCrying();
+      music?.dispose();
+    };
+  }, [myRole]);
 }

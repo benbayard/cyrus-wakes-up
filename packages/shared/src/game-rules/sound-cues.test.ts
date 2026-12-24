@@ -3,6 +3,7 @@ import {
   activateCyrusAbility,
   activatePowerUpFromSlot,
   advanceGameClock,
+  applyInteraction,
   completeTaskStep,
   createInitialGameState,
   detectSoundCues,
@@ -70,6 +71,72 @@ describe("detectSoundCues", () => {
 
     const soiledState = activateCyrusAbility(awakeState, "soilDiaper").gameState;
     expect(detectSoundCues(awakeState, soiledState, "parent")).toEqual(["diaperSoiled"]);
+  });
+
+  it("warns on the first reach, stays quiet through chewing, then gives one last warning on both phones", () => {
+    const spot = { x: 3.4, z: 4.3 };
+    const ready: GameState = {
+      ...createAwakeState(),
+      playerPositions: { parent: spot, cyrus: spot },
+      looseItems: [{ looseItemIdentifier: "livingRoomCrayon", whereabouts: { kind: "onFloor", position: spot } }],
+    };
+    const grabbing = applyInteraction(ready, "cyrus", {
+      action: "grabLooseItem",
+      targetIdentifier: "livingRoomCrayon",
+    }).gameState;
+    const chewing = advanceGameClock(grabbing, gameTuning.cyrusGrabDurationInMilliseconds);
+    const urgent = advanceGameClock(chewing, gameTuning.uhOhTimerDurationInMilliseconds * 0.7);
+    const rescued = applyInteraction(urgent, "parent", { action: "takeLooseItemFromCyrus", targetIdentifier: null }).gameState;
+    const swallowed = advanceGameClock(urgent, gameTuning.uhOhTimerDurationInMilliseconds / 3);
+
+    for (const role of ["parent", "cyrus"] as const) {
+      expect(detectSoundCues(ready, grabbing, role)).toEqual(["uhOh"]);
+      expect(detectSoundCues(grabbing, chewing, role)).toEqual([]);
+      expect(detectSoundCues(chewing, urgent, role)).toEqual(["troubleUrgent"]);
+      expect(detectSoundCues(urgent, advanceGameClock(urgent, 100), role)).toEqual([]);
+      expect(detectSoundCues(urgent, rescued, role)).toEqual(["mouthedObjectFishedOut"]);
+      expect(detectSoundCues(urgent, swallowed, role)).toEqual(["booBoo"]);
+      // A delayed snapshot that skipped the grab still plays just one phrase.
+      expect(detectSoundCues(ready, urgent, role)).toEqual(["troubleUrgent"]);
+    }
+  });
+
+  it("distinguishes a rescue from an ordinary pickup and a fall", () => {
+    const spot = { x: 1.6, z: 1.5 };
+    const ready = { ...createAwakeState(), playerPositions: { parent: spot, cyrus: spot } };
+    const pickup = applyInteraction(ready, "parent", { action: "pickUpCyrus", targetIdentifier: null }).gameState;
+    const climb = applyInteraction(ready, "cyrus", { action: "climbOnto", targetIdentifier: "livingRoomCouch" }).gameState;
+    const early = advanceGameClock(climb, gameTuning.wobbleMeterFillDurationInMilliseconds * 0.6);
+    const urgent = advanceGameClock(early, gameTuning.wobbleMeterFillDurationInMilliseconds * 0.1);
+    const rescue = applyInteraction(urgent, "parent", { action: "rescueCyrusOffFurniture", targetIdentifier: null }).gameState;
+    const fall = advanceGameClock(urgent, gameTuning.wobbleMeterFillDurationInMilliseconds / 3);
+
+    expect(detectSoundCues(ready, pickup, "parent")).toEqual(["cyrusPickedUp"]);
+    expect(detectSoundCues(ready, climb, "parent")).toEqual(["wobbleStarted"]);
+    expect(detectSoundCues(climb, early, "parent")).toEqual([]);
+    expect(detectSoundCues(early, urgent, "parent")).toEqual(["troubleUrgent"]);
+    expect(detectSoundCues(urgent, rescue, "parent")).toEqual(["troubleResolved"]);
+    expect(detectSoundCues(urgent, fall, "parent")).toEqual(["booBoo"]);
+    expect(detectSoundCues(urgent, { ...rescue, phase: "finished", winningRole: "parent" }, "parent")).toEqual(["roundWon"]);
+    expect(detectSoundCues(urgent, createInitialGameState({ randomSeed: 6 }), "parent")).toEqual([]);
+  });
+
+  it("warns on the shorter slip meter and plays just the rescue when the parent clears the glass", () => {
+    const spot = { x: 5.5, z: 1 };
+    const ready = { ...createAwakeState(), playerPositions: { parent: spot, cyrus: spot } };
+    const broken = applyInteraction(ready, "cyrus", { action: "pullObjectDown", targetIdentifier: "livingRoomVase" }).gameState;
+    const sliding = applyInteraction(broken, "cyrus", {
+      action: "slideInMess",
+      targetIdentifier: "object:livingRoomVase",
+    }).gameState;
+    const urgent = advanceGameClock(sliding, gameTuning.brokenMessSlipMeterFillDurationInMilliseconds * 0.7);
+    const cleared = applyInteraction(urgent, "parent", { action: "cleanUpObject", targetIdentifier: "livingRoomVase" }).gameState;
+    const safe = advanceGameClock(cleared, 100);
+    expect(detectSoundCues(broken, sliding, "parent")).toEqual(["wobbleStarted"]);
+    expect(detectSoundCues(sliding, urgent, "parent")).toEqual(["troubleUrgent"]);
+    expect(detectSoundCues(urgent, cleared, "parent")).toEqual([]);
+    expect(detectSoundCues(cleared, safe, "parent")).toEqual(["troubleResolved"]);
+    expect(detectSoundCues(urgent, safe, "parent")).toEqual(["troubleResolved"]);
   });
 
   it("dings for a task step, and plays the reward sound (not a step ding) when the ticket is finished", () => {

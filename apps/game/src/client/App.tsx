@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useGameSoundEffects } from "./audio/GameSounds.tsx";
+import { unlockAudioOnFirstInteraction } from "./audio/sound-effects.ts";
 import { useGameFeel } from "./effects/game-feel.ts";
 import { InGameHud } from "./hud/InGameHud.tsx";
 import { listenToKeyboardMovement } from "./input/movement-input.ts";
@@ -11,6 +12,7 @@ import { TurnSidewaysOverlay } from "./screens/screen-fit.tsx";
 import { useGameClientStore } from "./state/game-client-store.ts";
 
 export function App() {
+  useEffect(unlockAudioOnFirstInteraction, []);
   return (
     <>
       <CurrentScreen />

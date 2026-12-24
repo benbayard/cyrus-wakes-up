@@ -1,13 +1,9 @@
 import type { SoundCue } from "@cyrus/shared/game-rules";
+import { cyrusVoice, prepareCyrusVoice } from "./cyrus-voice.ts";
+import { troubleSounds } from "./trouble-sounds.ts";
 
-/**
- * Every sound in the game is synthesized with the Web Audio API: a few oscillators and some
- * filtered noise per cue. That keeps the download at zero bytes of audio, keeps the sounds
- * cartoonish (which suits a toddler's birthday), and means a sound can't fail to load.
- *
- * Phones only allow audio after the player touches the screen, so the audio context is created
- * lazily and resumed on the first tap or key press (see unlockAudioOnFirstInteraction).
- */
+/** The instruments, voices and effects share one audio context and mute control.
+ * Unlock from a menu gesture so that the very first in-game cue can be heard. */
 
 let sharedAudioContext: AudioContext | null = null;
 let masterVolumeNode: GainNode | null = null;
@@ -32,6 +28,7 @@ export function getIsSoundMuted(): boolean {
 
 export function setIsSoundMuted(shouldMute: boolean): void {
   isSoundMuted = shouldMute;
+  syncVolume();
   try {
     globalThis.localStorage?.setItem(mutePreferenceStorageKey, String(shouldMute));
   } catch {
@@ -60,22 +57,44 @@ function getAudioContext(): AudioContext | null {
   sharedAudioContext = new AudioContextConstructor();
   masterVolumeNode = sharedAudioContext.createGain();
   // Kept moderate: two phones close together at a party shouldn't be piercing.
-  masterVolumeNode.gain.value = 0.35;
+  masterVolumeNode.gain.value = isSoundMuted || document.hidden ? 0 : 0.35;
   masterVolumeNode.connect(sharedAudioContext.destination);
+  prepareCyrusVoice(sharedAudioContext);
   return sharedAudioContext;
 }
 
 /** Call once; resumes (creates) the audio context on the first touch, click or key press. */
 export function unlockAudioOnFirstInteraction(): () => void {
   const resumeAudio = () => {
-    void getAudioContext()?.resume();
+    const context = getAudioContext();
+    if (context && context.state !== "running")
+      void context.resume().catch(() => {
+        /* Retry on the next user gesture. */
+      });
   };
+  document.addEventListener("visibilitychange", syncVolume);
   window.addEventListener("pointerdown", resumeAudio);
+  // A touch may unlock playback only when the finger leaves the screen.
+  window.addEventListener("pointerup", resumeAudio);
   window.addEventListener("keydown", resumeAudio);
   return () => {
+    document.removeEventListener("visibilitychange", syncVolume);
     window.removeEventListener("pointerdown", resumeAudio);
+    window.removeEventListener("pointerup", resumeAudio);
     window.removeEventListener("keydown", resumeAudio);
   };
+}
+
+function syncVolume() {
+  if (!sharedAudioContext || !masterVolumeNode) return;
+  const now = sharedAudioContext.currentTime;
+  masterVolumeNode.gain.cancelScheduledValues(now);
+  masterVolumeNode.gain.setTargetAtTime(isSoundMuted || document.hidden ? 0 : 0.35, now, 0.009);
+}
+
+/** Do not queue missed cues or create a context from a network update. */
+export function runningAudioOutput() {
+  return !isSoundMuted && !document.hidden && sharedAudioContext?.state === "running" ? masterVolumeNode : null;
 }
 
 interface ToneOptions {
@@ -223,26 +242,8 @@ const soundRecipes: Record<SoundCue, (audioContext: AudioContext, outputNode: Au
       secondsBetweenNotes: 0.09,
       noteDurationInSeconds: 0.35,
     }),
-  // "Waaaah": a wailing, wobbling sawtooth, softened so it's funny rather than grating.
-  cryStarted: (audioContext, outputNode) => {
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 520,
-      endFrequencyInHertz: 400,
-      durationInSeconds: 0.9,
-      waveform: "sawtooth",
-      volume: 0.35,
-      vibrato: { rateInHertz: 7, depthInHertz: 25 },
-      lowPassCutoffInHertz: 1800,
-    });
-  },
-  // A soft "aww" coming down: calm again.
-  crySoothed: (audioContext, outputNode) =>
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 660,
-      endFrequencyInHertz: 440,
-      durationInSeconds: 0.5,
-      volume: 0.35,
-    }),
+  ...cyrusVoice,
+  ...troubleSounds,
   // A flappy "pbbbt", the comedy highlight for a one-year-old's party.
   diaperSoiled: (audioContext, outputNode) => {
     playTone(audioContext, outputNode, {
@@ -262,40 +263,18 @@ const soundRecipes: Record<SoundCue, (audioContext: AudioContext, outputNode: Au
       secondsBetweenNotes: 0.06,
       noteDurationInSeconds: 0.25,
     }),
-  // A tiny-dinosaur roar: a growly falling tone over rumbly noise.
-  gremlinRoar: (audioContext, outputNode) => {
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 180,
-      endFrequencyInHertz: 90,
-      durationInSeconds: 1,
-      waveform: "sawtooth",
-      volume: 0.45,
-      vibrato: { rateInHertz: 18, depthInHertz: 20 },
-      lowPassCutoffInHertz: 900,
-    });
-    playNoise(audioContext, outputNode, {
-      durationInSeconds: 1,
-      filterType: "lowpass",
-      startFilterFrequencyInHertz: 900,
-      endFilterFrequencyInHertz: 200,
-      volume: 0.35,
-    });
-  },
   // The goblin creeping out of the trash can: a quick, wicked little "hee-hee-hee".
   goblinAppeared: (audioContext, outputNode) => {
     for (const [noteIndex, startFrequencyInHertz] of [880, 940, 1000].entries()) {
-      setTimeout(
-        () =>
-          playTone(audioContext, outputNode, {
-            startFrequencyInHertz,
-            endFrequencyInHertz: startFrequencyInHertz * 0.8,
-            durationInSeconds: 0.11,
-            waveform: "square",
-            volume: 0.22,
-            lowPassCutoffInHertz: 2400,
-          }),
-        noteIndex * 120,
-      );
+      playTone(audioContext, outputNode, {
+        startFrequencyInHertz,
+        endFrequencyInHertz: startFrequencyInHertz * 0.8,
+        durationInSeconds: 0.11,
+        waveform: "square",
+        volume: 0.22,
+        lowPassCutoffInHertz: 2400,
+        delayInSeconds: noteIndex * 0.12,
+      });
     }
   },
   // Something dumped on the floor: a soft "plop".
@@ -332,50 +311,6 @@ const soundRecipes: Record<SoundCue, (audioContext: AudioContext, outputNode: Au
       volume: 0.4,
     });
   },
-  // "Uh-oh!": two notes, the second lower.
-  uhOh: (audioContext, outputNode) => {
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 520,
-      durationInSeconds: 0.18,
-      waveform: "square",
-      volume: 0.25,
-      lowPassCutoffInHertz: 2000,
-    });
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 390,
-      durationInSeconds: 0.3,
-      waveform: "square",
-      volume: 0.25,
-      delayInSeconds: 0.2,
-      lowPassCutoffInHertz: 2000,
-    });
-  },
-  // A "pop" as the parent fishes the thing out of his mouth.
-  mouthedObjectFishedOut: (audioContext, outputNode) =>
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 400,
-      endFrequencyInHertz: 950,
-      durationInSeconds: 0.12,
-      volume: 0.45,
-    }),
-  // A wobbly warble: he's up on the furniture.
-  wobbleStarted: (audioContext, outputNode) =>
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 330,
-      durationInSeconds: 0.6,
-      waveform: "triangle",
-      volume: 0.35,
-      vibrato: { rateInHertz: 9, depthInHertz: 40 },
-    }),
-  // "Wheee!": up in the parent's arms.
-  cyrusPickedUp: (audioContext, outputNode) =>
-    playTone(audioContext, outputNode, {
-      startFrequencyInHertz: 300,
-      endFrequencyInHertz: 900,
-      durationInSeconds: 0.3,
-      waveform: "triangle",
-      volume: 0.35,
-    }),
   // A tiny tidy pop.
   clutterPutAway: (audioContext, outputNode) =>
     playTone(audioContext, outputNode, {
@@ -485,13 +420,6 @@ const soundRecipes: Record<SoundCue, (audioContext: AudioContext, outputNode: Au
 };
 
 export function playSoundCue(soundCue: SoundCue): void {
-  if (isSoundMuted) {
-    return;
-  }
-  const audioContext = getAudioContext();
-  // Before the first tap the context is suspended; skip rather than queue a burst of old sounds.
-  if (!audioContext || !masterVolumeNode || audioContext.state !== "running") {
-    return;
-  }
-  soundRecipes[soundCue](audioContext, masterVolumeNode);
+  const output = runningAudioOutput();
+  if (output && sharedAudioContext) soundRecipes[soundCue](sharedAudioContext, output);
 }

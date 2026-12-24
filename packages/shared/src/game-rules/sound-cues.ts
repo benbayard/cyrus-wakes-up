@@ -1,4 +1,6 @@
-import { countMessItemsOnTheFloor, type GameState, isCyrusTryingToEatSomething, type PlayerRole } from "./game-state.ts";
+import { type CyrusStatus, countMessItemsOnTheFloor, type GameState, type PlayerRole } from "./game-state.ts";
+import { findMessOnTheFloor } from "./mess-hazards.ts";
+import { gameTuning } from "./tuning.ts";
 
 /**
  * Every sound effect the game can play. The client turns each cue into a short synthesized
@@ -16,6 +18,8 @@ export type SoundCue =
   | "uhOh"
   | "mouthedObjectFishedOut"
   | "wobbleStarted"
+  | "troubleUrgent"
+  | "troubleResolved"
   | "cyrusPickedUp"
   | "clutterPutAway"
   | "goblinAppeared"
@@ -30,6 +34,23 @@ export type SoundCue =
   | "escapedContainment"
   | "roundWon"
   | "roundLost";
+
+/**
+ * The same warning spans the grab and the chew. One faster reprise in the final
+ * third leaves a little rescue time even for a broken mess, the shortest meter.
+ */
+function troubleCue(cyrus: CyrusStatus): "uhOh" | "wobbleStarted" | "troubleUrgent" | null {
+  const item = cyrus.itemInCyrusHands;
+  if (item) {
+    return item.stage === "chewing" && item.millisecondsLeftInStage <= gameTuning.uhOhTimerDurationInMilliseconds / 3
+      ? "troubleUrgent"
+      : "uhOh";
+  }
+  const meter =
+    cyrus.slippingOnMess?.slipMeterFraction ?? (cyrus.climbingObjectIdentifier !== null ? cyrus.wobbleMeterFraction : null);
+  if (meter === null) return null;
+  return meter >= 2 / 3 ? "troubleUrgent" : "wobbleStarted";
+}
 
 function countPowerUpsHeld(gameState: GameState): number {
   return gameState.parentStatus.powerUpSlots.reduce((runningTotal, slot) => runningTotal + (slot?.quantity ?? 0), 0);
@@ -79,28 +100,18 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
     soundCues.push("gremlinRoar");
   }
 
-  // Danger, and the parent dealing with it.
+  // One cue per transition, including when a delayed snapshot skips straight
+  // to urgent. A safe rescue replaces the normal pickup sound.
+  const previousTrouble = troubleCue(previousCyrus);
+  const nextTrouble = troubleCue(nextCyrus);
+  const justUrgent = nextTrouble === "troubleUrgent" && previousTrouble !== nextTrouble;
   if (nextGameState.booBooCount > previousGameState.booBooCount) {
     soundCues.push("booBoo");
-  }
-  // "Uh-oh" the moment he reaches for something to eat, so the parent hears it while there's still time.
-  const wasTryingToEat = isCyrusTryingToEatSomething(previousCyrus.itemInCyrusHands);
-  if (!wasTryingToEat && isCyrusTryingToEatSomething(nextCyrus.itemInCyrusHands)) {
-    soundCues.push("uhOh");
-  } else if (
-    wasTryingToEat &&
-    nextCyrus.itemInCyrusHands === null &&
-    nextGameState.booBooCount === previousGameState.booBooCount
-  ) {
-    soundCues.push("mouthedObjectFishedOut");
-  }
-  if (
-    (previousCyrus.climbingObjectIdentifier === null && nextCyrus.climbingObjectIdentifier !== null) ||
-    (previousCyrus.slippingOnMess === null && nextCyrus.slippingOnMess !== null)
-  ) {
-    soundCues.push("wobbleStarted");
-  }
-  if (!previousCyrus.isBeingCarried && nextCyrus.isBeingCarried) {
+  } else if (nextTrouble && (!previousTrouble || justUrgent)) {
+    soundCues.push(nextTrouble);
+  } else if (previousTrouble && !nextTrouble && nextGameState.phase === "cyrusAwake") {
+    soundCues.push(previousCyrus.itemInCyrusHands ? "mouthedObjectFishedOut" : "troubleResolved");
+  } else if (!previousCyrus.isBeingCarried && nextCyrus.isBeingCarried) {
     soundCues.push("cyrusPickedUp");
   }
   // Tidying sounds: a loose item put away at home, or a knocked-down thing cleaned up.
@@ -111,10 +122,12 @@ export function detectSoundCues(previousGameState: GameState, nextGameState: Gam
     gameState.looseItems.filter((looseItem) => looseItem.whereabouts.kind === "onFloor").length;
   const countKnockedDownObjects = (gameState: GameState) =>
     countMessItemsOnTheFloor(gameState) - countLooseItemsOnTheFloor(gameState);
-  if (
+  const tidied =
     countLooseItemsPutAway(nextGameState) > countLooseItemsPutAway(previousGameState) ||
-    countKnockedDownObjects(nextGameState) < countKnockedDownObjects(previousGameState)
-  ) {
+    countKnockedDownObjects(nextGameState) < countKnockedDownObjects(previousGameState);
+  // Clearing a spill under Cyrus is a rescue. The slip meter can disappear
+  // one tick after the mess, so skip the tidy pop even in that first snapshot.
+  if (tidied && (!previousCyrus.slippingOnMess || findMessOnTheFloor(nextGameState, previousCyrus.slippingOnMess.messKey))) {
     soundCues.push("clutterPutAway");
   }
 
