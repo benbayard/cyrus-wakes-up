@@ -1,10 +1,6 @@
-import {
-  gameplayHighlightColors,
-  type OpenableModelProps,
-  requireOpenableDefinition,
-  toyPalette,
-} from "./model-palette-and-definitions.ts";
-import { ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
+import { LatheGeometry, Vector2 } from "three";
+import { gameplayHighlightColors, type OpenableModelProps, requireOpenableDefinition } from "./model-palette-and-definitions.ts";
+import { getToyMaterial, ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
 
 /**
  * The toilet (the openable is its lid). Faces -z, with its back to the south wall.
@@ -28,46 +24,68 @@ const bowlOvalStretch = 1.3;
 const bowlCentreZ = -0.03;
 const hingeLineZ = bowlCentreZ + bowlRadiusInMetres * bowlOvalStretch - 0.02;
 const openLidTiltInRadians = 1.72;
-const porcelainColor = "#fbfbfb";
+const porcelainColor = "#f8f8ef";
+const bowlTopHeightInMetres = seatTopHeightInMetres - 0.025;
+
+// Revolve the porcelain profile from the foot, up over the rim and down to the water line.
+const bowlGeometry = new LatheGeometry(
+  [
+    new Vector2(0.148, 0),
+    new Vector2(0.148, 0.027),
+    new Vector2(0.134, 0.041),
+    new Vector2(0.112, 0.105),
+    new Vector2(0.107, 0.17),
+    new Vector2(0.123, 0.22),
+    new Vector2(0.173, 0.27),
+    new Vector2(0.196, 0.31),
+    new Vector2(bowlRadiusInMetres, bowlTopHeightInMetres - 0.058),
+    new Vector2(bowlRadiusInMetres, bowlTopHeightInMetres - 0.009),
+    new Vector2(bowlRadiusInMetres - 0.009, bowlTopHeightInMetres),
+    new Vector2(bowlRadiusInMetres - 0.038, bowlTopHeightInMetres),
+    new Vector2(0.155, 0.375),
+    new Vector2(0.12, 0.322),
+    new Vector2(0.096, 0.298),
+  ],
+  24,
+);
+const seatGeometry = new LatheGeometry(
+  [
+    new Vector2(0.142, 0),
+    new Vector2(0.196, 0),
+    new Vector2(bowlRadiusInMetres, 0.007),
+    new Vector2(bowlRadiusInMetres, 0.017),
+    new Vector2(0.196, 0.025),
+    new Vector2(0.142, 0.025),
+    new Vector2(0.133, 0.018),
+    new Vector2(0.133, 0.007),
+    new Vector2(0.142, 0),
+  ],
+  24,
+);
 
 export function ToiletModel({ isOpen }: OpenableModelProps) {
-  const bowlTopHeightInMetres = seatTopHeightInMetres - 0.025;
   return (
     <group>
-      <ToyCylinder
-        radius={0.12}
-        topRadius={0.14}
-        height={0.2}
-        stretchAlongZ={1.35}
-        position={[0, 0.1, bowlCentreZ + 0.03]}
-        color={porcelainColor}
-        roughness={0.3}
+      <ToyBlock size={[0.228, 0.4, 0.313]} cornerRadius={0.038} position={[0, 0.2, 0.239]} color={porcelainColor} castShadow />
+      <mesh
+        geometry={bowlGeometry}
+        material={getToyMaterial({ color: porcelainColor, roughness: 0.3 })}
+        position={[0, 0, bowlCentreZ]}
+        scale={[1, 1, bowlOvalStretch]}
         castShadow
       />
-      <ToyCylinder
-        radius={bowlRadiusInMetres * 0.82}
-        topRadius={bowlRadiusInMetres}
-        height={bowlTopHeightInMetres - 0.18}
-        stretchAlongZ={bowlOvalStretch}
-        position={[0, (bowlTopHeightInMetres + 0.18) / 2, bowlCentreZ]}
-        color={porcelainColor}
-        roughness={0.3}
-        castShadow
-      />
-      {/* Seat ring and the water you can see through it when the lid is up. */}
-      <ToyCylinder
-        radius={bowlRadiusInMetres}
-        height={0.025}
-        stretchAlongZ={bowlOvalStretch}
-        position={[0, seatTopHeightInMetres - 0.0125, bowlCentreZ]}
-        color={toyPalette.white}
-        roughness={0.4}
+      <mesh
+        geometry={seatGeometry}
+        material={getToyMaterial({ color: "#c7d8df", roughness: 0.3 })}
+        position={[0, bowlTopHeightInMetres, bowlCentreZ]}
+        scale={[1, 1, bowlOvalStretch]}
       />
       <ToyCylinder
-        radius={bowlRadiusInMetres - 0.05}
+        radius={0.107}
         height={0.004}
+        radialSegments={24}
         stretchAlongZ={bowlOvalStretch}
-        position={[0, seatTopHeightInMetres + 0.001, bowlCentreZ]}
+        position={[0, 0.302, bowlCentreZ]}
         color="#7cc8ff"
         roughness={0.1}
         {...(isOpen ? { glowColor: "#7cc8ff", glowStrength: 0.6 } : {})}
@@ -77,6 +95,7 @@ export function ToiletModel({ isOpen }: OpenableModelProps) {
         <ToyCylinder
           radius={bowlRadiusInMetres + 0.005}
           height={lidThicknessInMetres}
+          radialSegments={24}
           stretchAlongZ={bowlOvalStretch}
           position={[0, lidThicknessInMetres / 2, -(bowlRadiusInMetres + 0.005) * bowlOvalStretch + 0.02]}
           color={isOpen ? gameplayHighlightColors.openedByCyrus : porcelainColor}
@@ -106,12 +125,14 @@ export function ToiletModel({ isOpen }: OpenableModelProps) {
         color={porcelainColor}
         roughness={0.3}
       />
+      <ToyCylinder radius={0.043} height={0.012} position={[0, 0.754, toiletDepthInMetres / 2 + 0.075]} color="#5e7685" />
       <ToyCylinder
-        radius={0.025}
-        height={0.012}
+        radius={0.033}
+        height={0.016}
         position={[0, 0.755, toiletDepthInMetres / 2 + 0.075]}
-        color={toyPalette.steel}
-        metalness={0.5}
+        color="#cadce2"
+        metalness={0.28}
+        roughness={0.35}
       />
     </group>
   );

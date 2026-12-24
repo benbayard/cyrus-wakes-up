@@ -1,5 +1,8 @@
+import { TorusGeometry } from "three";
+import { SeatCushion } from "./FurnitureProfiles.tsx";
 import { requireStationDefinition, toyPalette } from "./model-palette-and-definitions.ts";
-import { ToyBall, ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
+import { PottedPlant } from "./PottedPlant.tsx";
+import { getToyMaterial, ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
 
 /**
  * The parent's work desk in the living room (a station: answering emails between baby
@@ -13,6 +16,33 @@ const deskDepthInMetres = workDeskDefinition.footprint.depthAlongZ;
 const deskTopHeightInMetres = workDeskDefinition.heightInMetres;
 const deskTopThicknessInMetres = 0.04;
 
+const mugHandle = new TorusGeometry(0.023, 0.007, 5, 12);
+
+function OfficeChair() {
+  return (
+    <group position={[0, 0, deskDepthInMetres / 2 - 0.131]}>
+      <SeatCushion size={[0.421, 0.082, 0.383]} position={[0, 0.454, 0]} color="#4c9492" />
+      <SeatCushion size={[0.397, 0.077, 0.283]} position={[0, 0.716, 0.208]} rotation={[-1.431, 0, 0]} color="#338080" />
+      <ToyBlock size={[0.06, 0.291, 0.036]} position={[0, 0.554, 0.194]} rotation={[0.145, 0, 0]} color="#38444a" />
+      <ToyCylinder radius={0.031} height={0.363} position={[0, 0.243, 0]} color="#39454d" />
+      <ToyCylinder radius={0.044} height={0.169} position={[0, 0.154, 0]} color="#485462" />
+      {[0, 1, 2, 3, 4].map((spoke) => (
+        <group key={spoke} rotation={[0, (spoke * 2 * Math.PI) / 5, 0]}>
+          <ToyBlock size={[0.034, 0.028, 0.201]} position={[0, 0.071, 0.095]} rotation={[0.137, 0, 0]} color="#455765" />
+          <ToyCylinder
+            radius={0.031}
+            height={0.037}
+            position={[0, 0.031, 0.181]}
+            rotation={[0, 0, Math.PI / 2]}
+            color="#31313b"
+            isTiny
+          />
+        </group>
+      ))}
+    </group>
+  );
+}
+
 export function WorkDeskModel() {
   const legHeight = deskTopHeightInMetres - deskTopThicknessInMetres;
   const topY = deskTopHeightInMetres;
@@ -22,7 +52,7 @@ export function WorkDeskModel() {
         size={[deskWidthInMetres, deskTopThicknessInMetres, deskDepthInMetres]}
         cornerRadius={0.012}
         position={[0, topY - deskTopThicknessInMetres / 2, 0]}
-        color={toyPalette.honeyWood}
+        color="#c7834f"
         castShadow
         receiveShadow
       />
@@ -30,10 +60,11 @@ export function WorkDeskModel() {
         [-1, 1].map((sideAlongZ) => (
           <ToyCylinder
             key={`${sideAlongX},${sideAlongZ}`}
-            radius={0.025}
+            radius={0.022}
+            topRadius={0.038}
             height={legHeight}
             position={[sideAlongX * (deskWidthInMetres / 2 - 0.05), legHeight / 2, sideAlongZ * (deskDepthInMetres / 2 - 0.05)]}
-            color={toyPalette.white}
+            color="#8c533a"
           />
         )),
       )}
@@ -44,12 +75,41 @@ export function WorkDeskModel() {
       <ToyBlock
         size={[0.46, 0.26, 0.004]}
         position={[0, topY + 0.3, -0.173]}
-        color="#9fe0ff"
-        glowColor="#9fe0ff"
-        glowStrength={0.8}
+        color="#5795ad"
+        glowColor="#5795ad"
+        glowStrength={0.4}
         roughness={0.3}
       />
+      <group position={[0, topY + 0.3, -0.169]}>
+        {/* The mail task's envelope, large enough to read from either camera. */}
+        <ToyBlock size={[0.211, 0.139, 0.005]} position={[0, 0, 0]} color="#fffae7" />
+        {[-1, 1].map((side) => (
+          <ToyBlock
+            key={side}
+            size={[0.12, 0.014, 0.006]}
+            position={[side * 0.048, 0.026, 0.005]}
+            rotation={[0, 0, side * 0.605]}
+            color="#336781"
+          />
+        ))}
+        <ToyCylinder
+          radius={0.033}
+          height={0.01}
+          position={[0.101, 0.068, 0.009]}
+          rotation={[Math.PI / 2, 0, 0]}
+          color="#fb583c"
+        />
+      </group>
       <ToyBlock size={[0.34, 0.015, 0.12]} cornerRadius={0.005} position={[-0.02, topY + 0.008, 0.08]} color={toyPalette.white} />
+      {[0.046, 0.072, 0.098].map((z) => (
+        <ToyBlock key={z} size={[0.317, 0.006, 0.017]} position={[-0.02, topY + 0.017, z]} color="#66737e" />
+      ))}
+      <ToyBlock size={[0.154, 0.006, 0.017]} position={[-0.02, topY + 0.017, 0.125]} color="#66737e" />
+      <mesh
+        geometry={mugHandle}
+        material={getToyMaterial({ color: toyPalette.partyYellow, roughness: 0.35 })}
+        position={[0.361, topY + 0.048, 0.06]}
+      />
       <ToyCylinder
         radius={0.035}
         height={0.09}
@@ -58,34 +118,10 @@ export function WorkDeskModel() {
         roughness={0.35}
       />
       <ToyCylinder radius={0.03} height={0.004} position={[0.32, topY + 0.089, 0.06]} color="#6b4226" />
-      <ToyCylinder
-        radius={0.045}
-        topRadius={0.055}
-        height={0.08}
-        position={[-0.38, topY + 0.04, -0.15]}
-        color={toyPalette.partyOrange}
-      />
-      {[-0.03, 0.03, 0].map((leafOffsetX) => (
-        <ToyBall
-          key={leafOffsetX}
-          radius={0.045}
-          position={[-0.38 + leafOffsetX, topY + 0.12 + Math.abs(leafOffsetX), -0.15]}
-          color={toyPalette.partyGreen}
-        />
-      ))}
-      {/* Chair pushed in at the front edge. */}
-      <group position={[0, 0, deskDepthInMetres / 2 - 0.05]}>
-        <ToyBlock size={[0.42, 0.06, 0.4]} cornerRadius={0.025} position={[0, 0.46, 0]} color={toyPalette.partyTeal} castShadow />
-        <ToyBlock
-          size={[0.42, 0.36, 0.05]}
-          cornerRadius={0.025}
-          position={[0, 0.68, 0.2]}
-          color={toyPalette.partyTeal}
-          castShadow
-        />
-        <ToyCylinder radius={0.03} height={0.4} position={[0, 0.23, 0]} color={toyPalette.darkSteel} />
-        <ToyCylinder radius={0.2} height={0.03} radialSegments={10} position={[0, 0.03, 0]} color={toyPalette.darkSteel} />
+      <group position={[-0.38, topY, -0.138]} scale={0.51}>
+        <PottedPlant />
       </group>
+      <OfficeChair />
     </group>
   );
 }

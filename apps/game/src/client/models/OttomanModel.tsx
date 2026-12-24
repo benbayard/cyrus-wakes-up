@@ -1,3 +1,4 @@
+import { SeatCushion } from "./FurnitureProfiles.tsx";
 import {
   type ClimbableModelProps,
   gameplayHighlightColors,
@@ -17,13 +18,13 @@ const ottomanWidthInMetres = ottomanDefinition.footprint.widthAlongX;
 const ottomanDepthInMetres = ottomanDefinition.footprint.depthAlongZ;
 const ottomanTopHeightInMetres = ottomanDefinition.heightInMetres;
 const ottomanLegHeightInMetres = 0.06;
-const ottomanCushionThicknessInMetres = 0.08;
-const ottomanBodyColor = "#b56fa6";
-const ottomanCushionColor = "#cf8cc0";
+const ottomanCushionThicknessInMetres = 0.13;
+const ottomanBodyColor = "#266272";
+const ottomanCushionColor = "#508f97";
 
 export function OttomanModel({ isCyrusClimbingOnIt }: ClimbableModelProps) {
   const bodyTopHeightInMetres = ottomanTopHeightInMetres - ottomanCushionThicknessInMetres + 0.02;
-  const cushionColor = isCyrusClimbingOnIt ? gameplayHighlightColors.cyrusIsClimbingHere : ottomanCushionColor;
+
   return (
     <group>
       {[-1, 1].flatMap((sideAlongX) =>
@@ -51,18 +52,18 @@ export function OttomanModel({ isCyrusClimbingOnIt }: ClimbableModelProps) {
         castShadow
         receiveShadow
       />
-      <ToyBlock
-        size={[ottomanWidthInMetres - 0.03, ottomanCushionThicknessInMetres, ottomanDepthInMetres - 0.03]}
-        cornerRadius={0.035}
+      <SeatCushion
+        size={[ottomanWidthInMetres, ottomanCushionThicknessInMetres, ottomanDepthInMetres]}
         position={[0, ottomanTopHeightInMetres - ottomanCushionThicknessInMetres / 2, 0]}
-        color={cushionColor}
-        {...(isCyrusClimbingOnIt
-          ? {
-              glowColor: gameplayHighlightColors.cyrusIsClimbingHere,
-              glowStrength: gameplayHighlightColors.cyrusIsClimbingHereGlowStrength,
-            }
-          : {})}
-        receiveShadow
+        color={ottomanCushionColor}
+        highlight={
+          isCyrusClimbingOnIt
+            ? {
+                color: gameplayHighlightColors.cyrusIsClimbingHere,
+                strength: gameplayHighlightColors.cyrusIsClimbingHereGlowStrength,
+              }
+            : undefined
+        }
       />
       {[-1, 1].flatMap((sideAlongX) =>
         [-1, 1].map((sideAlongZ) => (

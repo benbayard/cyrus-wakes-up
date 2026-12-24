@@ -1,480 +1,138 @@
 import { type ApartmentRoomArea, apartmentOuterBounds, apartmentRoomAreas } from "@cyrus/shared/apartment";
-import { toyPalette } from "./model-palette-and-definitions.ts";
-import { buildMergedColouredGeometry, type ColouredPieceDescription, MergedColouredMesh, ToyBlock } from "./toy-primitives.tsx";
+import type { Vector3Tuple } from "three";
+import { BakedStaticModel } from "./BakedStaticModel.tsx";
+import { getFloorMap } from "./floor-finish.ts";
+import { LivingRoomWallArt, RoofModel } from "./HouseDetails.tsx";
+import { buildMergedColouredGeometry, type ColouredPieceDescription, MergedColouredMesh } from "./toy-primitives.tsx";
+import { WindowFrame, type WindowOpening, WindowView } from "./WindowModel.tsx";
 
-/**
- * The apartment's shell: floors, outer walls and windows, baked into two merged meshes
- * (floors, walls) plus three window panes: a handful of draw calls for the whole building.
- * The walls between rooms are drawn separately (InteriorWallsModel), because they fade
- * when they're in the camera's way, and the doors are interactive objects, drawn with the
- * furniture.
- *
- * Camera rules this has to respect:
- * - The follow cameras sit south of the player (often outside the south wall) looking
- *   north, so the south wall stays a 0.25 m "dollhouse cutaway" baseboard.
- * - Outer and interior walls are a cut-down 1.2 m, dollhouse-style, so the cameras see
- *   over them into the next room.
- */
-
-const { minimumCorner: apartmentMinimumCorner, maximumCorner: apartmentMaximumCorner } = apartmentOuterBounds;
-const outerWallHeightInMetres = 1.2;
-const outerWallThicknessInMetres = 0.15;
-const cutawayWallHeightInMetres = 0.25;
-const wallColor = "#f6efe6";
-const trimColor = "#ffffff";
-
-// ── Floors ───────────────────────────────────────────────────────────────────
-
-/** Grout and plank-gap lines float this far above the floor quads (enough to never flicker). */
-const floorLineHeightInMetres = 0.0015;
-const plankGapColor = "#8a6440";
-
-interface RoomFloorStyle {
-  readonly pattern: "planksAlongX" | "checkerTiles" | "carpet";
-  readonly colors: readonly string[];
-  /** Plank width or tile size in metres. */
-  readonly patternSizeInMetres: number;
-  readonly groutColor?: string;
-}
-
-/** Wood in the living room, tiles in the kitchen and bathroom, soft carpet in the nursery. */
-const floorStylesByRoom: Readonly<Record<ApartmentRoomArea["roomIdentifier"], RoomFloorStyle>> = {
-  livingRoom: { pattern: "planksAlongX", colors: ["#e0b98a", "#d6ad7c", "#e8c597"], patternSizeInMetres: 0.25 },
-  kitchen: { pattern: "checkerTiles", colors: ["#fdfaf3", "#cfe6dc"], patternSizeInMetres: 0.5, groutColor: "#b9c4bf" },
-  bathroom: { pattern: "checkerTiles", colors: ["#ffffff", "#bfe6f2"], patternSizeInMetres: 0.33, groutColor: "#a9c2ca" },
-  nursery: { pattern: "carpet", colors: ["#efcde3", "#f7e1ef"], patternSizeInMetres: 0.6 },
+/** Full-height walls along the three sides the cameras look towards. Both cameras follow
+ * from the south, where the cut stays low enough to see Cyrus even at the skirting board. */
+const { x: width, z: depth } = apartmentOuterBounds.maximumCorner;
+const height = 2.48;
+const thickness = 0.17;
+const cutawayHeight = 0.14;
+const cream = "#fff2d9";
+const timber = "#995c3e";
+const paint: Record<ApartmentRoomArea["roomIdentifier"], string> = {
+  livingRoom: "#f3c89f",
+  kitchen: "#d2e6d5",
+  nursery: "#f6d7b7",
+  bathroom: "#bcdfe0",
 };
 
-function buildRoomFloorPieces(roomArea: ApartmentRoomArea): ColouredPieceDescription[] {
-  const style = floorStylesByRoom[roomArea.roomIdentifier];
-  const { minimumCorner, maximumCorner } = roomArea;
-  const roomWidth = maximumCorner.x - minimumCorner.x;
-  const roomDepth = maximumCorner.z - minimumCorner.z;
-  const roomCentre: [number, number, number] = [minimumCorner.x + roomWidth / 2, 0, minimumCorner.z + roomDepth / 2];
-  const pieceColor = (pieceIndex: number) => style.colors[pieceIndex % style.colors.length] ?? roomArea.greyboxFloorColor;
-  const floorPieces: ColouredPieceDescription[] = [];
-
-  if (style.pattern === "carpet") {
-    // A plain carpet with a soft lighter dot every so often, like a printed nursery rug.
-    floorPieces.push({
-      shape: "floorQuad",
-      size: [roomWidth, 0, roomDepth],
-      centre: roomCentre,
-      color: pieceColor(0),
-    });
-    for (
-      let dotX = minimumCorner.x + style.patternSizeInMetres;
-      dotX < maximumCorner.x - 0.2;
-      dotX += style.patternSizeInMetres
-    ) {
-      for (
-        let dotZ = minimumCorner.z + style.patternSizeInMetres / 2;
-        dotZ < maximumCorner.z - 0.2;
-        dotZ += style.patternSizeInMetres
-      ) {
-        floorPieces.push({
-          shape: "floorQuad",
-          size: [0.09, 0, 0.09],
-          centre: [dotX, 0.001, dotZ],
-          rotation: [0, Math.PI / 4, 0],
-          color: pieceColor(1),
-        });
-      }
-    }
-    return floorPieces;
-  }
-
-  if (style.pattern === "checkerTiles") {
-    const tileColumnCount = Math.round(roomWidth / style.patternSizeInMetres);
-    const tileRowCount = Math.round(roomDepth / style.patternSizeInMetres);
-    const tileWidth = roomWidth / tileColumnCount;
-    const tileDepth = roomDepth / tileRowCount;
-    for (let columnIndex = 0; columnIndex < tileColumnCount; columnIndex += 1) {
-      for (let rowIndex = 0; rowIndex < tileRowCount; rowIndex += 1) {
-        floorPieces.push({
-          shape: "floorQuad",
-          size: [tileWidth, 0, tileDepth],
-          centre: [minimumCorner.x + (columnIndex + 0.5) * tileWidth, 0, minimumCorner.z + (rowIndex + 0.5) * tileDepth],
-          color: pieceColor(columnIndex + rowIndex),
-        });
-      }
-    }
-    // Grout as thin strips along the tile edges.
-    for (let columnIndex = 1; columnIndex < tileColumnCount; columnIndex += 1) {
-      floorPieces.push({
-        shape: "floorQuad",
-        size: [0.012, 0, roomDepth],
-        centre: [minimumCorner.x + columnIndex * tileWidth, floorLineHeightInMetres, roomCentre[2]],
-        color: style.groutColor ?? "#999999",
-      });
-    }
-    for (let rowIndex = 1; rowIndex < tileRowCount; rowIndex += 1) {
-      floorPieces.push({
-        shape: "floorQuad",
-        size: [roomWidth, 0, 0.012],
-        centre: [roomCentre[0], floorLineHeightInMetres, minimumCorner.z + rowIndex * tileDepth],
-        color: style.groutColor ?? "#999999",
-      });
-    }
-    return floorPieces;
-  }
-
-  // Planks run along x in rows; every other row's joints are offset half a plank, like real floorboards.
-  const plankLengthInMetres = 1.5;
-  const plankRowCount = Math.round(roomDepth / style.patternSizeInMetres);
-  const plankRowDepth = roomDepth / plankRowCount;
-  for (let rowIndex = 0; rowIndex < plankRowCount; rowIndex += 1) {
-    const jointOffset = (rowIndex % 3) * (plankLengthInMetres / 3);
-    let plankStartX = minimumCorner.x - jointOffset;
-    let plankIndex = rowIndex;
-    while (plankStartX < maximumCorner.x) {
-      const visibleStartX = Math.max(plankStartX, minimumCorner.x);
-      const visibleEndX = Math.min(plankStartX + plankLengthInMetres, maximumCorner.x);
-      floorPieces.push({
-        shape: "floorQuad",
-        size: [visibleEndX - visibleStartX, 0, plankRowDepth],
-        centre: [(visibleStartX + visibleEndX) / 2, 0, minimumCorner.z + (rowIndex + 0.5) * plankRowDepth],
-        color: pieceColor(plankIndex),
-      });
-      if (plankStartX + plankLengthInMetres < maximumCorner.x) {
-        floorPieces.push({
-          shape: "floorQuad",
-          size: [0.008, 0, plankRowDepth],
-          centre: [
-            plankStartX + plankLengthInMetres,
-            floorLineHeightInMetres,
-            minimumCorner.z + (rowIndex + 0.5) * plankRowDepth,
-          ],
-          color: plankGapColor,
-        });
-      }
-      plankStartX += plankLengthInMetres;
-      plankIndex += 1;
-    }
-  }
-  // Dark lines between the plank rows (drawn as thin strips, not a second full floor underneath,
-  // which would double the pixels the phone has to shade for the whole floor).
-  for (let rowIndex = 1; rowIndex < plankRowCount; rowIndex += 1) {
-    floorPieces.push({
-      shape: "floorQuad",
-      size: [roomWidth, 0, 0.008],
-      centre: [roomCentre[0], floorLineHeightInMetres, minimumCorner.z + rowIndex * plankRowDepth],
-      color: plankGapColor,
-    });
-  }
-  return floorPieces;
+interface Wall {
+  readonly origin: Vector3Tuple;
+  readonly rotation: number;
+  readonly length: number;
+  readonly room: ApartmentRoomArea["roomIdentifier"];
+  readonly opening?: WindowOpening;
 }
 
-const allFloorsGeometry = buildMergedColouredGeometry(apartmentRoomAreas.flatMap(buildRoomFloorPieces));
+// Local x runs left to right when inside facing a wall. Local z measures into the room.
+const walls: Wall[] = [];
+for (const { minimumCorner: start, maximumCorner: end, roomIdentifier: room } of apartmentRoomAreas) {
+  if (start.z === 0) {
+    const opening =
+      room === "kitchen"
+        ? { middle: 8.6 - start.x, width: 1.38, bottom: 1.2, top: 2.08, view: 2 }
+        : { middle: 3.93, width: 1.57, bottom: 0.74, top: 1.86, curtain: "#d76754", view: 1 };
+    walls.push({ origin: [start.x, 0, 0], rotation: 0, length: end.x - start.x, room, opening });
+  }
+  if (start.x === 0) {
+    const opening =
+      room === "nursery"
+        ? { middle: 2.43, width: 1.38, bottom: 0.75, top: 2.02, curtain: "#739c95", view: 2 }
+        : { middle: 2.63, width: 1.86, bottom: 0.74, top: 2.02, curtain: "#d76754", view: 0 };
+    walls.push({ origin: [0, 0, end.z], rotation: Math.PI / 2, length: end.z - start.z, room, opening });
+  }
+  if (end.x === width) {
+    walls.push({ origin: [width, 0, start.z], rotation: -Math.PI / 2, length: end.z - start.z, room });
+  }
+}
 
-// ── Walls ────────────────────────────────────────────────────────────────────
+function box(centre: Vector3Tuple, size: Vector3Tuple, color: string): ColouredPieceDescription {
+  return { shape: "box", centre, size, color };
+}
 
-/** Paint colour on the inside of the outer walls, per room, so each room has its own mood. */
-const wallPaintByRoom: Readonly<Record<ApartmentRoomArea["roomIdentifier"], string>> = {
-  livingRoom: "#fde3cf",
-  kitchen: "#dff3ea",
-  nursery: "#ebe0fb",
-  bathroom: "#d9eef7",
-};
-
-function boxBetween(options: {
-  readonly fromX: number;
-  readonly toX: number;
-  readonly fromY: number;
-  readonly toY: number;
-  readonly fromZ: number;
-  readonly toZ: number;
-  readonly color: string;
-}): ColouredPieceDescription {
-  return {
-    shape: "box",
-    size: [options.toX - options.fromX, options.toY - options.fromY, options.toZ - options.fromZ],
-    centre: [(options.fromX + options.toX) / 2, (options.fromY + options.toY) / 2, (options.fromZ + options.toZ) / 2],
-    color: options.color,
+function buildWall({ length, room, opening }: Wall) {
+  const pieces: ColouredPieceDescription[] = [];
+  const board = (x1: number, x2: number, y1: number, y2: number) => {
+    pieces.push(box([(x1 + x2) / 2, (y1 + y2) / 2, -thickness / 2], [x2 - x1, y2 - y1, thickness], paint[room]));
   };
-}
-
-/** Windows on the outer walls, as rectangles on the wall's inside face. */
-interface WallWindow {
-  readonly wall: "north" | "west";
-  /** Along the wall: x for the north wall, z for the west wall. */
-  readonly fromAlongWall: number;
-  readonly toAlongWall: number;
-  readonly bottomHeight: number;
-  readonly topHeight: number;
-  readonly hasCurtains: boolean;
-}
-const wallWindows: readonly WallWindow[] = [
-  // Living room, between the couch and the bookshelf.
-  { wall: "north", fromAlongWall: 3.3, toAlongWall: 4.7, bottomHeight: 0.4, topHeight: 1.08, hasCurtains: true },
-  // Kitchen, a strip window over the sink.
-  { wall: "north", fromAlongWall: 8.95, toAlongWall: 9.85, bottomHeight: 0.96, topHeight: 1.14, hasCurtains: false },
-  // Nursery, beside the crib.
-  { wall: "west", fromAlongWall: 6.25, toAlongWall: 7.2, bottomHeight: 0.45, topHeight: 1.05, hasCurtains: true },
-];
-
-/** Converts "along the wall / height / out from the wall" into world x, y, z for a window's wall. */
-function windowBox(
-  wallWindow: WallWindow,
-  along: [number, number],
-  height: [number, number],
-  outFromWall: [number, number],
-  color: string,
-) {
-  return wallWindow.wall === "north"
-    ? boxBetween({
-        fromX: along[0],
-        toX: along[1],
-        fromY: height[0],
-        toY: height[1],
-        fromZ: outFromWall[0],
-        toZ: outFromWall[1],
-        color,
-      })
-    : boxBetween({
-        fromX: outFromWall[0],
-        toX: outFromWall[1],
-        fromY: height[0],
-        toY: height[1],
-        fromZ: along[0],
-        toZ: along[1],
-        color,
-      });
-}
-
-function buildWindowFramePieces(wallWindow: WallWindow): ColouredPieceDescription[] {
-  const { fromAlongWall, toAlongWall, bottomHeight, topHeight } = wallWindow;
-  const frameWidth = 0.05;
-  const middleAlongWall = (fromAlongWall + toAlongWall) / 2;
-  const middleHeight = (bottomHeight + topHeight) / 2;
-  const framePieces = [
-    windowBox(
-      wallWindow,
-      [fromAlongWall - frameWidth, toAlongWall + frameWidth],
-      [topHeight, topHeight + frameWidth],
-      [0, 0.04],
-      trimColor,
-    ),
-    windowBox(wallWindow, [fromAlongWall - frameWidth, fromAlongWall], [bottomHeight, topHeight], [0, 0.04], trimColor),
-    windowBox(wallWindow, [toAlongWall, toAlongWall + frameWidth], [bottomHeight, topHeight], [0, 0.04], trimColor),
-    // Sill sticks out a bit further.
-    windowBox(wallWindow, [fromAlongWall - 0.09, toAlongWall + 0.09], [bottomHeight - 0.04, bottomHeight], [0, 0.09], trimColor),
-    // Glazing bars making four panes.
-    windowBox(
-      wallWindow,
-      [middleAlongWall - 0.015, middleAlongWall + 0.015],
-      [bottomHeight, topHeight],
-      [0.008, 0.03],
-      trimColor,
-    ),
-    windowBox(wallWindow, [fromAlongWall, toAlongWall], [middleHeight - 0.015, middleHeight + 0.015], [0.008, 0.03], trimColor),
-  ];
-  if (wallWindow.hasCurtains) {
-    for (const [curtainFrom, curtainTo] of [
-      [fromAlongWall - 0.22, fromAlongWall - 0.02],
-      [toAlongWall + 0.02, toAlongWall + 0.22],
-    ] as const) {
-      framePieces.push(
-        windowBox(wallWindow, [curtainFrom, curtainTo], [bottomHeight - 0.12, topHeight + 0.05], [0.02, 0.07], "#ff9fb2"),
-      );
-    }
-    framePieces.push(
-      windowBox(
-        wallWindow,
-        [fromAlongWall - 0.28, toAlongWall + 0.28],
-        [topHeight + 0.07, topHeight + 0.095],
-        [0.06, 0.085],
-        toyPalette.walnutWood,
-      ),
+  if (opening) {
+    const left = opening.middle - opening.width / 2;
+    const right = opening.middle + opening.width / 2;
+    board(0, left, 0, height);
+    board(right, length, 0, height);
+    board(left, right, 0, opening.bottom);
+    board(left, right, opening.top, height);
+  } else {
+    board(0, length, 0, height);
+  }
+  // Stepped cornice, oak cap and a moulded baseboard.
+  pieces.push(
+    box([length / 2, height - 0.055, 0.012], [length, 0.11, 0.03], cream),
+    box([length / 2, height - 0.024, 0.033], [length, 0.048, 0.056], cream),
+    box([length / 2, height + 0.025, -0.062], [length, 0.05, 0.25], timber),
+    box([length / 2, 0.07, 0.019], [length, 0.14, 0.04], cream),
+    box([length / 2, 0.125, 0.037], [length, 0.03, 0.024], "#f2dbb7"),
+  );
+  if (room === "nursery" || room === "livingRoom") {
+    const panels = Math.round(length / 0.58);
+    pieces.push(
+      box([length / 2, 0.39, 0.006], [length, 0.52, 0.018], room === "nursery" ? "#87b9ad" : "#edd7b8"),
+      box([length / 2, 0.65, 0.028], [length, 0.05, 0.06], cream),
+      box([length / 2, 0.608, 0.016], [length, 0.03, 0.032], "#d7ae82"),
     );
+    for (let i = 1; i < panels; i++) pieces.push(box([(i * length) / panels, 0.383, 0.022], [0.047, 0.485, 0.025], cream));
   }
-  return framePieces;
+  return buildMergedColouredGeometry(pieces);
 }
 
-const allWallsGeometry = (() => {
-  const minX = apartmentMinimumCorner.x;
-  const maxX = apartmentMaximumCorner.x;
-  const minZ = apartmentMinimumCorner.z;
-  const maxZ = apartmentMaximumCorner.z;
-  const thickness = outerWallThicknessInMetres;
-  // The outer walls are built per room below, in that room's paint colour, so no extra
-  // paint layer is drawn over them (overdraw is expensive on phones). Only the corners are separate.
-  const wallPieces: ColouredPieceDescription[] = [
-    ...[
-      [minX - thickness, minZ - thickness],
-      [maxX, minZ - thickness],
-      [minX - thickness, maxZ],
-      [maxX, maxZ],
-    ].map(([cornerX = 0, cornerZ = 0]) =>
-      boxBetween({
-        fromX: cornerX,
-        toX: cornerX + thickness,
-        fromY: 0,
-        toY: cornerZ === maxZ ? cutawayWallHeightInMetres : outerWallHeightInMetres,
-        fromZ: cornerZ,
-        toZ: cornerZ + thickness,
-        color: wallColor,
-      }),
-    ),
-    // White caps along the top of the outer walls, so their cut edge reads as "dollhouse".
-    boxBetween({
-      fromX: minX - thickness - 0.01,
-      toX: maxX + thickness + 0.01,
-      fromY: outerWallHeightInMetres,
-      toY: outerWallHeightInMetres + 0.03,
-      fromZ: minZ - thickness - 0.01,
-      toZ: minZ + 0.01,
-      color: trimColor,
-    }),
-    boxBetween({
-      fromX: minX - thickness - 0.01,
-      toX: minX + 0.01,
-      fromY: outerWallHeightInMetres,
-      toY: outerWallHeightInMetres + 0.03,
-      fromZ: minZ,
-      toZ: maxZ,
-      color: trimColor,
-    }),
-    boxBetween({
-      fromX: maxX - 0.01,
-      toX: maxX + thickness + 0.01,
-      fromY: outerWallHeightInMetres,
-      toY: outerWallHeightInMetres + 0.03,
-      fromZ: minZ,
-      toZ: maxZ,
-      color: trimColor,
-    }),
-    boxBetween({
-      fromX: minX - thickness - 0.01,
-      toX: maxX + thickness + 0.01,
-      fromY: cutawayWallHeightInMetres,
-      toY: cutawayWallHeightInMetres + 0.03,
-      fromZ: maxZ - 0.01,
-      toZ: maxZ + thickness + 0.01,
-      color: trimColor,
-    }),
-  ];
+const panels = walls.map((wall) => ({ ...wall, geometry: buildWall(wall) }));
 
-  // Each room's stretch of outer wall, in its paint colour, plus a white skirting board.
-  for (const roomArea of apartmentRoomAreas) {
-    const paint = wallPaintByRoom[roomArea.roomIdentifier];
-    const { minimumCorner, maximumCorner } = roomArea;
-    if (minimumCorner.z === minZ) {
-      wallPieces.push(
-        boxBetween({
-          fromX: minimumCorner.x,
-          toX: maximumCorner.x,
-          fromY: 0,
-          toY: outerWallHeightInMetres,
-          fromZ: minZ - thickness,
-          toZ: minZ,
-          color: paint,
-        }),
-      );
-      wallPieces.push(
-        boxBetween({
-          fromX: minimumCorner.x,
-          toX: maximumCorner.x,
-          fromY: 0,
-          toY: 0.08,
-          fromZ: minZ,
-          toZ: minZ + 0.018,
-          color: trimColor,
-        }),
-      );
-    }
-    if (minimumCorner.x === minX) {
-      wallPieces.push(
-        boxBetween({
-          fromX: minX - thickness,
-          toX: minX,
-          fromY: 0,
-          toY: outerWallHeightInMetres,
-          fromZ: minimumCorner.z,
-          toZ: maximumCorner.z,
-          color: paint,
-        }),
-      );
-      wallPieces.push(
-        boxBetween({
-          fromX: minX,
-          toX: minX + 0.018,
-          fromY: 0,
-          toY: 0.08,
-          fromZ: minimumCorner.z,
-          toZ: maximumCorner.z,
-          color: trimColor,
-        }),
-      );
-    }
-    if (maximumCorner.x === maxX) {
-      wallPieces.push(
-        boxBetween({
-          fromX: maxX,
-          toX: maxX + thickness,
-          fromY: 0,
-          toY: outerWallHeightInMetres,
-          fromZ: minimumCorner.z,
-          toZ: maximumCorner.z,
-          color: paint,
-        }),
-      );
-      wallPieces.push(
-        boxBetween({
-          fromX: maxX - 0.018,
-          toX: maxX,
-          fromY: 0,
-          toY: 0.08,
-          fromZ: minimumCorner.z,
-          toZ: maximumCorner.z,
-          color: trimColor,
-        }),
-      );
-    }
-    if (maximumCorner.z === maxZ) {
-      wallPieces.push(
-        boxBetween({
-          fromX: minimumCorner.x,
-          toX: maximumCorner.x,
-          fromY: 0,
-          toY: cutawayWallHeightInMetres,
-          fromZ: maxZ,
-          toZ: maxZ + thickness,
-          color: paint,
-        }),
-      );
-    }
-  }
-
-  for (const wallWindow of wallWindows) {
-    wallPieces.push(...buildWindowFramePieces(wallWindow));
-  }
-  return buildMergedColouredGeometry(wallPieces);
-})();
+const foundation = buildMergedColouredGeometry([
+  box([width / 2, -0.11, depth / 2], [width + 0.38, 0.2, depth + 0.38], timber),
+  box([width / 2, -0.05, depth / 2], [width + 0.46, 0.096, depth + 0.46], "#c69565"),
+  box([width / 2, cutawayHeight / 2, depth + thickness / 2], [width, cutawayHeight, thickness], "#e8cca6"),
+  box([width / 2, cutawayHeight + 0.02, depth + thickness / 2], [width, 0.04, 0.22], cream),
+  ...[-thickness / 2, width + thickness / 2].flatMap((x) => [
+    box([x, height / 2, -thickness / 2], [thickness, height, thickness], cream),
+    box([x, height / 2, depth + thickness / 2], [thickness, height, thickness], cream),
+    box([x, height + 0.025, depth + thickness / 2], [0.25, 0.05, 0.21], timber),
+  ]),
+]);
 
 export function ApartmentShellModel() {
   return (
     <group>
-      <MergedColouredMesh geometry={allFloorsGeometry} receiveShadow />
-      <MergedColouredMesh geometry={allWallsGeometry} castShadow receiveShadow />
-      {/* Window panes: pale sky, slightly self-lit so they read as daylight outside. */}
-      {wallWindows.map((wallWindow) => {
-        const alongCentre = (wallWindow.fromAlongWall + wallWindow.toAlongWall) / 2;
-        const alongLength = wallWindow.toAlongWall - wallWindow.fromAlongWall;
-        const paneHeight = wallWindow.topHeight - wallWindow.bottomHeight;
-        const paneCentreY = (wallWindow.bottomHeight + wallWindow.topHeight) / 2;
-        return (
-          <ToyBlock
-            key={`${wallWindow.wall}-${wallWindow.fromAlongWall}`}
-            size={wallWindow.wall === "north" ? [alongLength, paneHeight, 0.01] : [0.01, paneHeight, alongLength]}
-            position={wallWindow.wall === "north" ? [alongCentre, paneCentreY, 0.007] : [0.007, paneCentreY, alongCentre]}
-            color="#bfe6ff"
-            glowColor="#bfe6ff"
-            glowStrength={0.55}
-            roughness={0.1}
-          />
-        );
-      })}
+      {/* Textured surfaces stay separate. The vertex-colour bake discards texture coordinates. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[width / 2, 0, depth / 2]} receiveShadow>
+        <planeGeometry args={[width, depth]} />
+        <meshStandardMaterial map={getFloorMap()} roughness={0.84} />
+      </mesh>
+      {panels.map(
+        ({ origin, rotation, opening }) =>
+          opening && (
+            <group key={origin.join()} position={origin} rotation={[0, rotation, 0]}>
+              <WindowView opening={opening} />
+            </group>
+          ),
+      )}
+      <BakedStaticModel bakeKey="shell">
+        <group position={[0, height + 0.025, 0]}>
+          <RoofModel />
+        </group>
+        <LivingRoomWallArt />
+        <MergedColouredMesh geometry={foundation} receiveShadow />
+        {panels.map(({ origin, rotation, opening, geometry }) => (
+          <group key={origin.join()} position={origin} rotation={[0, rotation, 0]}>
+            <MergedColouredMesh geometry={geometry} castShadow receiveShadow />
+            {opening && <WindowFrame opening={opening} />}
+          </group>
+        ))}
+      </BakedStaticModel>
     </group>
   );
 }

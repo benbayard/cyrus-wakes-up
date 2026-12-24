@@ -1,3 +1,5 @@
+import { apartmentOuterBounds } from "@cyrus/shared/apartment";
+import { brass, CabinetPanel, InsetSink, PumpSoap, porcelain } from "./FixtureDetails.tsx";
 import {
   gameplayHighlightColors,
   type OpenableModelProps,
@@ -13,7 +15,7 @@ import { ToyBlock, ToyCylinder } from "./toy-primitives.tsx";
  * with the 0.5 m (x) × 0.9 m (z) footprint. Worktop height is exactly the openable height
  * (0.8 m); the tap and mirror sit against the wall above it.
  *
- * Closed: two pale blue doors. Open: both doors swung wide with orange-lit insides and
+ * Closed: two cornflower-blue doors. Open: both doors swung wide with orange-lit insides and
  * an orange glow on the shelf, folded towels and a bottle inside.
  */
 const vanityDefinition = requireOpenableDefinition("bathroomVanityCabinet");
@@ -27,9 +29,53 @@ const doorBottomHeightInMetres = 0.1;
 const doorTopHeightInMetres = vanityTopHeightInMetres - worktopThicknessInMetres - 0.02;
 const openDoorSwingInRadians = 1.9;
 /** Distance from the vanity's back to the wall (footprint ends 0.15 m short of the east wall). */
-const gapBehindVanityToWallInMetres = 12 - (vanityDefinition.footprint.centre.x + vanityDefinition.footprint.widthAlongX / 2);
-const vanityDoorColor = "#a9d6f5";
-const vanityCarcassColor = "#eef6fb";
+const gapBehindVanityToWallInMetres =
+  apartmentOuterBounds.maximumCorner.x - (vanityDefinition.footprint.centre.x + vanityDefinition.footprint.widthAlongX / 2);
+const vanityPaint = { frame: "#789eb7", inset: "#587f9a" };
+
+function ToothbrushCup() {
+  return (
+    <group>
+      <ToyCylinder radius={0.038} topRadius={0.05} height={0.112} position={[0, 0.056, 0]} color="#5c8da1" />
+      <ToyCylinder radius={0.045} height={0.004} position={[0, 0.111, 0]} color="#285268" />
+      {[-1, 1].map((side) => (
+        <group key={side} rotation={[0, 0, side * 0.21]}>
+          <ToyBlock size={[0.015, 0.206, 0.016]} position={[0, 0.113, 0]} color={side < 0 ? "#ec7259" : "#f5aa43"} />
+          <ToyBlock size={[0.016, 0.044, 0.015]} position={[0, 0.191, 0.013]} color={porcelain} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function WallMirror() {
+  return (
+    <group position={[0, 1.46, -vanityDepthInMetres / 2 - gapBehindVanityToWallInMetres + 0.045]}>
+      <ToyCylinder radius={0.36} height={0.05} rotation={[Math.PI / 2, 0, 0]} radialSegments={36} {...brass} castShadow />
+      <ToyCylinder
+        radius={0.334}
+        height={0.004}
+        rotation={[Math.PI / 2, 0, 0]}
+        position={[0, 0, 0.026]}
+        radialSegments={36}
+        color="#638caa"
+      />
+      <ToyCylinder
+        radius={0.325}
+        height={0.004}
+        rotation={[Math.PI / 2, 0, 0]}
+        position={[0, 0, 0.029]}
+        radialSegments={36}
+        color="#b9dbe6"
+        roughness={0.28}
+      />
+      <group position={[0, 0, 0.032]} rotation={[0, 0, -0.54]}>
+        <ToyBlock size={[0.061, 0.588, 0.002]} position={[-0.095, 0, 0]} color="#e4f2f3" />
+        <ToyBlock size={[0.025, 0.636, 0.002]} position={[-0.021, 0, 0]} color="#e4f2f3" />
+      </group>
+    </group>
+  );
+}
 
 export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
   const halfFrontWidth = vanityFrontWidthInMetres / 2;
@@ -58,7 +104,7 @@ export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
           key={sideSign}
           size={[0.03, carcassHeight, vanityDepthInMetres - doorThicknessInMetres]}
           position={[sideSign * (halfFrontWidth - 0.015), carcassCentreY, -doorThicknessInMetres / 2]}
-          color={vanityCarcassColor}
+          color={vanityPaint.frame}
           castShadow
         />
       ))}
@@ -72,60 +118,35 @@ export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
         position={[0, toeKickHeightInMetres + 0.01, -0.0125]}
         {...(isOpen ? openedLook : { color: "#6e7d88" })}
       />
-      {/* Worktop with an inset basin and a tap against the wall. */}
-      <ToyBlock
-        size={[vanityFrontWidthInMetres, worktopThicknessInMetres, vanityDepthInMetres]}
-        cornerRadius={0.01}
-        position={[0, vanityTopHeightInMetres - worktopThicknessInMetres / 2, 0]}
-        color={toyPalette.white}
-        castShadow
-        receiveShadow
-      />
-      <ToyCylinder
-        radius={0.17}
-        height={0.004}
-        stretchAlongZ={0.7}
-        position={[0, vanityTopHeightInMetres + 0.002, 0.03]}
-        color="#dfe7ee"
-        roughness={0.2}
-      />
-      <ToyCylinder
-        radius={0.13}
-        height={0.004}
-        stretchAlongZ={0.65}
-        position={[0, vanityTopHeightInMetres + 0.004, 0.03]}
-        color="#b8c7d4"
-        roughness={0.2}
-      />
-      <ToyCylinder
-        radius={0.015}
-        height={0.16}
-        position={[0, vanityTopHeightInMetres + 0.08, -vanityDepthInMetres / 2 + 0.06]}
-        color={toyPalette.steel}
-        metalness={0.6}
-        roughness={0.25}
-      />
-      <ToyCylinder
-        radius={0.012}
-        height={0.09}
-        position={[0, vanityTopHeightInMetres + 0.155, -vanityDepthInMetres / 2 + 0.1]}
-        rotation={[Math.PI / 2, 0, 0]}
-        color={toyPalette.steel}
-        metalness={0.6}
-        roughness={0.25}
-      />
-      {/* Round mirror on the wall above. */}
-      <group position={[0, 1.0, -vanityDepthInMetres / 2 - gapBehindVanityToWallInMetres + 0.015]}>
-        <ToyCylinder radius={0.2} height={0.02} rotation={[Math.PI / 2, 0, 0]} color={toyPalette.partyYellow} />
-        <ToyCylinder
-          radius={0.17}
-          height={0.022}
-          rotation={[Math.PI / 2, 0, 0]}
-          color="#d6ecff"
-          roughness={0.05}
-          metalness={0.3}
+      {/* The stone top extends back to the wall. */}
+      <group position={[0, vanityTopHeightInMetres, -gapBehindVanityToWallInMetres / 2]}>
+        <InsetSink
+          width={vanityFrontWidthInMetres}
+          depth={vanityDepthInMetres + gapBehindVanityToWallInMetres}
+          surfaceColor={porcelain}
+          bowlWidth={0.465}
+          bowlDepth={0.346}
+          tapScale={0.57}
         />
+        <PumpSoap position={[0.337, 0, -0.132]} color="#cf7d6b" />
+        <group position={[-0.327, 0, -0.132]}>
+          <ToothbrushCup />
+        </group>
       </group>
+      <WallMirror />
+      {isOpen && (
+        <group position={[0, vanityTopHeightInMetres - 0.142, -0.033]}>
+          <ToyCylinder radius={0.049} height={0.014} position={[0, 0, 0]} color="#c5d7d8" />
+          <ToyCylinder radius={0.034} height={0.214} position={[0, -0.107, 0]} color="#bbbfc5" />
+          <ToyCylinder
+            radius={0.037}
+            height={0.24}
+            position={[0, -0.207, -0.092]}
+            rotation={[Math.PI / 2, 0, 0]}
+            color="#bbbfc5"
+          />
+        </group>
+      )}
       {/* Doors, hinged at the outer edges, swinging out into the room. */}
       {[
         { hingeSideSign: -1, swingAngle: -openDoorSwingInRadians },
@@ -136,11 +157,12 @@ export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
           position={[hingeSideSign * halfFrontWidth, 0, frontFaceZ]}
           rotation={[0, isOpen ? swingAngle : 0, 0]}
         >
-          <ToyBlock
-            size={[doorWidthInMetres, doorHeightInMetres, doorThicknessInMetres]}
-            cornerRadius={0.012}
-            position={[(-hingeSideSign * doorWidthInMetres) / 2, doorCentreY, doorThicknessInMetres / 2]}
-            color={vanityDoorColor}
+          <CabinetPanel
+            width={doorWidthInMetres}
+            height={doorHeightInMetres}
+            paint={vanityPaint}
+            position={[(-hingeSideSign * doorWidthInMetres) / 2, doorCentreY, doorThicknessInMetres]}
+            handle={hingeSideSign < 0 ? "right" : "left"}
             castShadow={isOpen}
           />
           {isOpen && (
@@ -150,12 +172,6 @@ export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
               {...openedLook}
             />
           )}
-          <ToyBlock
-            size={[0.018, 0.1, 0.018]}
-            position={[-hingeSideSign * (doorWidthInMetres - 0.04), doorTopHeightInMetres - 0.1, doorThicknessInMetres + 0.01]}
-            color={toyPalette.steel}
-            metalness={0.4}
-          />
         </group>
       ))}
       {/* Inside: a stack of folded towels and a bottle of bubble bath. */}
@@ -163,13 +179,13 @@ export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
         size={[0.26, 0.06, 0.2]}
         cornerRadius={0.02}
         position={[-0.17, doorBottomHeightInMetres + 0.03, -0.05]}
-        color={toyPalette.partyPink}
+        color="#efa787"
       />
       <ToyBlock
         size={[0.26, 0.06, 0.2]}
         cornerRadius={0.02}
         position={[-0.17, doorBottomHeightInMetres + 0.09, -0.05]}
-        color="#9fd8ff"
+        color="#90c5d1"
       />
       <ToyCylinder
         radius={0.04}
@@ -177,6 +193,7 @@ export function BathroomVanityModel({ isOpen }: OpenableModelProps) {
         position={[0.18, doorBottomHeightInMetres + 0.1, -0.05]}
         color={toyPalette.partyPurple}
       />
+      <ToyCylinder radius={0.023} height={0.035} position={[0.18, doorBottomHeightInMetres + 0.216, -0.05]} color={porcelain} />
     </group>
   );
 }

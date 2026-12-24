@@ -80,8 +80,7 @@ export function GameScene({ myRole }: { readonly myRole: PlayerRole }) {
 
   return (
     <Canvas shadows="percentage" camera={{ fov: 50, position: [6, 9, 12] }} dpr={[1, 2]}>
-      <color attach="background" args={["#2b2240"]} />
-      <hemisphereLight args={["#fff6e8", "#5a4a6e", 1.1]} />
+      <color attach="background" args={["#accdd3"]} />
       <ApartmentSunlight />
       <ApartmentGreybox />
       <LooseItemsOnTheFloor />
@@ -109,7 +108,7 @@ const apartmentCentre = {
 };
 const shadowAreaHalfWidthInMetres = 9;
 
-function ApartmentSunlight() {
+export function ApartmentSunlight() {
   const sunlightRef = useRef<DirectionalLight>(null);
   const sunlightTargetRef = useRef<Object3D>(null);
 
@@ -121,11 +120,15 @@ function ApartmentSunlight() {
 
   return (
     <>
+      {/* Warm light through the windows, sky above and diffuse bounce from the open side of the house. */}
+      <hemisphereLight args={["#fff9ef", "#dbc0c2", 1.55]} />
+      <directionalLight position={[3, 4, 8]} color="#fff5eb" intensity={0.95} />
       <object3D ref={sunlightTargetRef} position={[apartmentCentre.x, 0, apartmentCentre.z]} />
       <directionalLight
         ref={sunlightRef}
-        position={[apartmentCentre.x + 5, 12, apartmentCentre.z + 4]}
-        intensity={1.4}
+        position={[apartmentCentre.x - 5, 10, apartmentCentre.z - 3.8]}
+        color="#ffe4bc"
+        intensity={1.85}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-shadowAreaHalfWidthInMetres}
@@ -135,7 +138,8 @@ function ApartmentSunlight() {
         shadow-camera-near={1}
         shadow-camera-far={40}
         shadow-bias={-0.0005}
-        shadow-normalBias={0.03}
+        shadow-normalBias={0.012}
+        shadow-radius={3}
       />
     </>
   );

@@ -18,9 +18,9 @@ const dogWaterBowlSpot = { x: 11.55, z: 4.6 };
 export function RoomDressingModel() {
   return (
     <group>
-      {/* Everything static is baked into a few merged meshes; only the balloons stay live (they sway). */}
+      {/* The shell bakes its own trim and keeps its textured floor and window views separate. */}
+      <ApartmentShellModel />
       <BakedStaticModel bakeKey="roomDressing">
-        <ApartmentShellModel />
         <LivingRoomRugModel />
         <BirthdayBannerAndCakeModel />
         <group position={[nightLightDefinition.position.x, 0, nightLightDefinition.position.z]}>

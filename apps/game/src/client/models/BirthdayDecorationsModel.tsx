@@ -18,7 +18,7 @@ import {
  * the shared object list, so it's all placed away from walking routes (on the wall, in
  * corners, on the coffee table).
  *
- * - A bunting banner spelling HAPPY 1ST BIRTHDAY CYRUS above the north wall, one block
+ * - A bunting banner spelling HAPPY 1ST BIRTHDAY CYRUS on the north wall, one block
  *   letter per pennant, tilted back so the high follow cameras see the letters face-on-ish.
  * - Two balloon bunches in the living room's south corners, gently swaying; one has a big
  *   gold "1" foil balloon.
@@ -30,8 +30,8 @@ const pennantSpacingInMetres = 0.232;
 const pennantWidthInMetres = 0.21;
 const pennantHeightInMetres = 0.3;
 const pennantThicknessInMetres = 0.012;
-/** The string hangs above the 1.2 m wall so the pennants stand out against the sky behind. */
-const bannerStringEndHeightInMetres = 1.62;
+/** Just under the cornice, clear of the curtains. */
+const bannerStringEndHeightInMetres = 2.39;
 const bannerStringSagInMetres = 0.1;
 const bannerLeftEndX = 0.3;
 const bannerRightEndX = 5.7;
@@ -246,9 +246,16 @@ export function BirthdayBannerAndCakeModel() {
       <group position={[0, bannerStringEndHeightInMetres, 0.06]} rotation={[-bannerBackwardTiltInRadians, 0, 0]}>
         <MergedColouredMesh geometry={bannerGeometry} position={[0, -bannerStringEndHeightInMetres, 0]} />
       </group>
-      {/* Little poles holding the banner's ends, fixed to the top of the wall. */}
+      {/* Brass pins hold the cord out from the wall. */}
       {[bannerLeftEndX, bannerRightEndX].map((poleX) => (
-        <ToyCylinder key={poleX} radius={0.012} height={0.6} position={[poleX, 1.35, 0.02]} color={toyPalette.white} />
+        <ToyCylinder
+          key={poleX}
+          radius={0.02}
+          height={0.12}
+          rotation={[Math.PI / 2, 0, 0]}
+          position={[poleX, bannerStringEndHeightInMetres, 0.05]}
+          color={toyPalette.gold}
+        />
       ))}
       <BirthdayCake />
     </group>

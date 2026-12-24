@@ -1,4 +1,5 @@
 import { requireSolidFurnitureDefinition, requireTippableDefinition, toyPalette } from "./model-palette-and-definitions.ts";
+import { PottedPlant } from "./PottedPlant.tsx";
 import {
   buildMergedColouredGeometry,
   type ColouredPieceDescription,
@@ -30,19 +31,9 @@ const sidePanelThicknessInMetres = 0.04;
 const bottomPlinthHeightInMetres = 0.06;
 const innerWidthInMetres = shelfWidthInMetres - sidePanelThicknessInMetres * 2;
 
-const shelfFrameColor = "#e9b872";
-const shelfBackPanelColor = "#fff3df";
-const bookSpineColors = [
-  toyPalette.partyRed,
-  toyPalette.partyBlue,
-  toyPalette.partyYellow,
-  toyPalette.partyGreen,
-  toyPalette.partyPurple,
-  toyPalette.partyTeal,
-  toyPalette.partyOrange,
-  "#f4f1ea",
-];
-
+const shelfFrameColor = "#b87946";
+const shelfBackPanelColor = "#865535";
+const bookSpineColors = ["#ad4840", "#496891", "#d49337", "#568273", "#efae72", "#20646b", "#d57042", "#e2c9a4"];
 /** Lines up upright books from `startX` to `endX` standing on `shelfTopHeight`. */
 function buildUprightBookRow(options: {
   readonly startX: number;
@@ -55,22 +46,44 @@ function buildUprightBookRow(options: {
   const bookPieces: ColouredPieceDescription[] = [];
   let nextBookLeftEdge = options.startX;
   while (true) {
-    const bookThickness = 0.03 + nextRandom() * 0.035;
+    const bookThickness = 0.038 + nextRandom() * 0.034;
     if (nextBookLeftEdge + bookThickness > options.endX) {
       break;
     }
     const bookHeight = options.maximumBookHeight * (0.7 + nextRandom() * 0.3);
     const bookDepth = 0.2 + nextRandom() * 0.08;
+
+    const x = nextBookLeftEdge + bookThickness / 2;
+    const y = options.shelfTopHeight;
+    const z = shelfDepthInMetres / 2 - 0.038 + (bookHeight - 0.27) * 0.23;
+    const spine = bookSpineColors[Math.floor(nextRandom() * bookSpineColors.length)]!;
     bookPieces.push({
       shape: "box",
       size: [bookThickness, bookHeight, bookDepth],
-      centre: [
-        nextBookLeftEdge + bookThickness / 2,
-        options.shelfTopHeight + bookHeight / 2,
-        shelfDepthInMetres / 2 - 0.03 - bookDepth / 2,
-      ],
-      color: bookSpineColors[Math.floor(nextRandom() * bookSpineColors.length)] ?? toyPalette.partyRed,
+      centre: [x, y + bookHeight / 2, z - bookDepth / 2],
+      color: spine,
     });
+    // Recessed leaves between hard covers, with one foil band and a small paper label on the spine.
+    bookPieces.push(
+      {
+        shape: "box",
+        size: [bookThickness - 0.012, 0.005, bookDepth - 0.02],
+        centre: [x, y + bookHeight, z - bookDepth / 2],
+        color: "#f6e2bc",
+      },
+      {
+        shape: "box",
+        size: [bookThickness, 0.012, 0.004],
+        centre: [x, y + 0.046, z],
+        color: "#e8b86c",
+      },
+      {
+        shape: "box",
+        size: [bookThickness - 0.017, 0.043, 0.004],
+        centre: [x, y + bookHeight - 0.064, z],
+        color: spine === "#e2c9a4" ? "#934734" : "#f3d7a3",
+      },
+    );
     nextBookLeftEdge += bookThickness + 0.003;
   }
   return bookPieces;
@@ -135,17 +148,33 @@ export function BookshelfModel() {
         receiveShadow
       />
       <ToyBlock
-        size={[shelfWidthInMetres + 0.02, boardThicknessInMetres, shelfDepthInMetres + 0.02]}
+        size={[shelfWidthInMetres + 0.038, boardThicknessInMetres, shelfDepthInMetres + 0.038]}
         cornerRadius={0.01}
         position={[0, shelfHeightInMetres - boardThicknessInMetres / 2, 0]}
         color={shelfFrameColor}
         castShadow
       />
+      {[bottomShelfTopHeightInMetres, middleShelfTopHeightInMetres, shelfHeightInMetres].map((height) => (
+        <ToyBlock
+          key={height}
+          size={[shelfWidthInMetres, 0.018, 0.021]}
+          position={[0, height - 0.011, shelfDepthInMetres / 2]}
+          color="#da9e61"
+        />
+      ))}
+      <group position={[0.211, shelfHeightInMetres, 0]}>
+        <PottedPlant />
+      </group>
       <MergedColouredMesh geometry={allBooksGeometry} />
       {/* A little teddy keeping the bottom shelf company. */}
       <group position={[innerWidthInMetres / 2 - 0.08, bottomShelfTopHeightInMetres, 0.02]}>
         <ToyBall radius={0.06} stretch={[1, 1.1, 0.9]} position={[0, 0.06, 0]} color="#c98b55" />
         <ToyBall radius={0.045} position={[0, 0.16, 0]} color="#c98b55" />
+        <ToyBall radius={0.022} isTiny position={[0, 0.152, 0.042]} color="#f1c479" />
+        <ToyBall radius={0.01} isTiny position={[0, 0.159, 0.06]} color={toyPalette.eyeDark} />
+        {[-1, 1].map((side) => (
+          <ToyBall key={side} radius={0.006} isTiny position={[side * 0.02, 0.17, 0.04]} color={toyPalette.eyeDark} />
+        ))}
         {[-1, 1].map((sideSign) => (
           <ToyBall key={sideSign} radius={0.017} isTiny position={[sideSign * 0.035, 0.2, 0]} color="#a86e3e" />
         ))}
