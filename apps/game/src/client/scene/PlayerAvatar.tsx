@@ -38,6 +38,7 @@ const heldItemPositions = {
 export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(function PlayerAvatar({ role }, avatarGroupRef) {
   // Each selector returns a primitive so the avatar only re-renders when that one thing changes.
   const isCyrusBeingCarried = useGameClientStore((state) => state.latestGameState?.cyrusStatus.isBeingCarried ?? false);
+  const isSleeping = useGameClientStore((state) => state.latestGameState?.phase === "tidyUpRush");
   const isCyrusCrying = useGameClientStore((state) => state.latestGameState?.cyrusStatus.isCrying ?? false);
   const doesCyrusHaveDirtyDiaper = useGameClientStore((state) => state.latestGameState?.cyrusStatus.hasDirtyDiaper ?? false);
   const isCyrusRoaring = useGameClientStore(
@@ -55,8 +56,8 @@ export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(fun
   const characterMotion = useMemo(() => createCharacterMotion(), []);
   const characterActions = useCharacterActions(role);
   const cyrusMood = useMemo<CyrusMood>(
-    () => ({ isCrying: isCyrusCrying, hasDirtyDiaper: doesCyrusHaveDirtyDiaper, isRoaring: isCyrusRoaring }),
-    [isCyrusCrying, doesCyrusHaveDirtyDiaper, isCyrusRoaring],
+    () => ({ isSleeping, isCrying: isCyrusCrying, hasDirtyDiaper: doesCyrusHaveDirtyDiaper, isRoaring: isCyrusRoaring }),
+    [isSleeping, isCyrusCrying, doesCyrusHaveDirtyDiaper, isCyrusRoaring],
   );
 
   if (role === "parent") {
@@ -67,7 +68,8 @@ export const PlayerAvatar = forwardRef<Group, { readonly role: PlayerRole }>(fun
         <TurnTowardsWhatTheyreDoing characterActions={characterActions} isAllowedToTurn={!isCyrusBeingCarried}>
           {/* Arms out for anything carried, baby or laundry. */}
           <ParentModel
-            isCarryingCyrus={isCyrusBeingCarried || parentCarriedLooseItemIdentifier !== null}
+            isCarryingCyrus={isCyrusBeingCarried}
+            isHoldingItem={parentCarriedLooseItemIdentifier !== null}
             isFrazzled={isParentFrazzled}
             motion={characterMotion}
             actions={characterActions}

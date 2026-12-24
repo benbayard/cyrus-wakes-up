@@ -2,7 +2,7 @@ import type { PlayerRole } from "@cyrus/shared/game-rules";
 import { describeInteractionHighlights, describeWayfindingTargets, type HighlightKey } from "@cyrus/shared/hud-view";
 import { useFrame, useThree } from "@react-three/fiber";
 import { type ReactNode, useRef } from "react";
-import { BackSide, Color, type Group, Mesh, type Object3D, ShaderMaterial, Vector2, Vector3 } from "three";
+import { BackSide, Color, type Group, Mesh, type Object3D, ShaderMaterial, SkinnedMesh, Vector2, Vector3 } from "three";
 import { getGameStateFromThisPhonesPointOfView, getInteractionsAvailableToThisPhone } from "../hud/this-phone-state.ts";
 
 /**
@@ -24,15 +24,27 @@ type HighlightStyle = "inReach" | "danger" | "destination";
 const activeHighlightStyles = new Map<HighlightKey, HighlightStyle>();
 
 const outlineVertexShader = /* glsl */ `
+  #include <skinning_pars_vertex>
   uniform vec2 viewportSizeInPixels;
   uniform float outlineWidthInPixels;
   void main() {
-    vec4 clipPosition = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // Use the same pose for the silhouette and its outward direction.
+    #include <beginnormal_vertex>
+    #include <skinbase_vertex>
+    #include <skinnormal_vertex>
+    #include <begin_vertex>
+    #include <skinning_vertex>
+    vec4 clipPosition = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
     // The surface normal as seen on screen; normalMatrix keeps it right on stretched parts.
-    vec3 viewNormal = normalize(normalMatrix * normal);
+    vec3 viewNormal = normalize(normalMatrix * objectNormal);
     vec2 screenDirection = normalize(viewNormal.xy + vec2(1e-5));
     // Pixels → clip space: 2 / viewport per pixel, times w to undo the perspective divide.
-    clipPosition.xy += screenDirection * outlineWidthInPixels * 2.0 / viewportSizeInPixels * clipPosition.w;
+    vec2 width = outlineWidthInPixels * 2.0 / viewportSizeInPixels * clipPosition.w;
+    clipPosition.xy += screenDirection * width;
+    // Push only the depth of the rim back by two line widths, so the front
+    // surface hides stray back faces around fingers, facial details and seams.
+    vec4 behind = clipPosition - projectionMatrix[2] * (2.0 * width.y / projectionMatrix[1].y);
+    clipPosition.z = behind.z * (clipPosition.w / behind.w);
     gl_Position = clipPosition;
   }
 `;
@@ -112,6 +124,8 @@ export function UpdateHighlights({ myRole }: { readonly myRole: PlayerRole }) {
     for (const wayfindingTarget of describeWayfindingTargets(gameStateFromThisPhone, myRole)) {
       if (wayfindingTarget.target.kind === "floorSpot") {
         activeHighlightStyles.set(`object:${wayfindingTarget.target.objectIdentifier}`, "destination");
+      } else if (wayfindingTarget.target.kind === "goblin") {
+        activeHighlightStyles.set("goblin", "danger");
       } else {
         activeHighlightStyles.set(`character:${wayfindingTarget.target.role}`, "danger");
       }
@@ -126,6 +140,7 @@ export function UpdateHighlights({ myRole }: { readonly myRole: PlayerRole }) {
 }
 
 interface MeshOutlineBookkeeping {
+  skipOutline?: boolean;
   highlightOutlineTwin?: Mesh;
   isHighlightOutlineTwin?: boolean;
 }
@@ -169,7 +184,7 @@ function addOrRestyleOutlineTwins(wrapperGroup: Group, outlineMaterial: ShaderMa
       return;
     }
     const bookkeeping = sceneObject.userData as MeshOutlineBookkeeping;
-    if (bookkeeping.isHighlightOutlineTwin) {
+    if (bookkeeping.isHighlightOutlineTwin || bookkeeping.skipOutline) {
       return;
     }
     if (bookkeeping.highlightOutlineTwin) {
@@ -195,12 +210,26 @@ function addOrRestyleOutlineTwins(wrapperGroup: Group, outlineMaterial: ShaderMa
       (sourceMesh.userData as MeshOutlineBookkeeping).highlightOutlineTwin = skippedTwin;
       continue;
     }
-    const outlineTwin = new Mesh(sourceMesh.geometry, outlineMaterial);
+    const outlineTwin = makeOutlineTwin(sourceMesh, outlineMaterial);
     (outlineTwin.userData as MeshOutlineBookkeeping).isHighlightOutlineTwin = true;
     outlineTwin.raycast = () => {};
     sourceMesh.add(outlineTwin);
     (sourceMesh.userData as MeshOutlineBookkeeping).highlightOutlineTwin = outlineTwin;
   }
+}
+
+function makeOutlineTwin(source: Mesh, material: ShaderMaterial): Mesh {
+  if (!(source instanceof SkinnedMesh)) {
+    return new Mesh(source.geometry, material);
+  }
+  // A child with an identity transform shares its parent's world matrix. Passing
+  // the original bind matrix also keeps bind() from resetting the animated rig.
+  const twin = new SkinnedMesh(source.geometry, material);
+  twin.bindMode = source.bindMode;
+  twin.bind(source.skeleton, source.bindMatrix);
+  twin.frustumCulled = source.frustumCulled;
+  twin.boundingSphere = source.boundingSphere;
+  return twin;
 }
 
 function removeOutlineTwins(wrapperGroup: Group) {
